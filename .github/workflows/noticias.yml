@@ -5,7 +5,8 @@ on:
     branches: [main]
     paths: [coleta.py, .github/workflows/noticias.yml]
   schedule:
-    - cron: '0 9,20 * * *'
+    - cron: '0 6,17 * * *'
+      timezone: 'America/Sao_Paulo'
 
 permissions:
   contents: read
@@ -22,7 +23,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install 'crawl4ai==0.9.6' 'feedparser==6.0.12'
+      - run: python -m pip install 'crawl4ai==0.9.6' 'feedparser==6.0.12' 'python-dateutil==2.9.0.post0' 'httpx>=0.28,<1' 'beautifulsoup4>=4.13,<5'
       - run: python -m playwright install --with-deps chromium
       - run: python coleta.py
       - uses: actions/upload-artifact@v4
