@@ -13,11 +13,12 @@ from crawl4ai import AsyncWebCrawler, BrowserConfig, CacheMode, CrawlerRunConfig
 from dateutil.parser import parse
 
 MEDIA = {
-    "Gazeta do Povo": "https://www.gazetadopovo.com.br/",
+    "Gazeta do Povo": "https://www.gazetadopovo.com.br/republica/",
     "Revista Oeste": "https://revistaoeste.com/",
-    "Jovem Pan": "https://jovempan.com.br/noticias/brasil",
+    "Jovem Pan": "https://jovempan.com.br/politica/",
     "Brasil Paralelo": "https://www.brasilparalelo.com.br/noticias",
     "O Antagonista": "https://oantagonista.com.br/",
+    "Poder360": "https://www.poder360.com.br/poder-politica/",
 }
 OFFICIAL = {
     "Agência Brasil": "https://agenciabrasil.ebc.com.br/",
@@ -33,6 +34,33 @@ YOUTUBE = {
 BRASILIA = ZoneInfo("America/Sao_Paulo")
 STOP = set("para pelo pela sobre após desde como mais entre contra diz que dos das uma com por seu sua sob será são".split())
 IMPACT = set("congresso senado governo stf economia inflação saúde educação segurança eleição impostos orçamento justiça".split())
+
+
+RIGHT_ACTORS = re.compile(
+    r"\b(?:bolsonaro|valdemar costa neto|nikolas ferreira|rogério marinho|"
+    r"sóstenes cavalcante|tarcísio de freitas|ronaldo caiado|romeu zema|"
+    r"tereza cristina|damares alves|bia kicis|carol de toni|"
+    r"partido liberal|partido novo|movimento brasil livre|bolsonar\w*)\b",
+    re.I,
+)
+RIGHT_POLITICS = re.compile(r"\bdireita\b", re.I)
+BRAZIL_POLITICS = re.compile(
+    r"\b(?:brasil(?:eir[oa]s?)?|brasília|lula|planalto|stf|alcolumbre|hugo motta|"
+    r"congresso nacional|câmara dos deputados|oito de janeiro|8 de janeiro)\b", re.I,
+)
+PARTY_ROLE = re.compile(r"(?i:\b(?:bancada|presidente|deputad[oa]|senador[a]?|candidat[oa]|líder|partido)\s+(?:(?:d[oa]|pelo|pela)\s+)?)PL\b|\(PL(?:-[A-Z]{2})?\)")
+
+
+def editorial_reason(item):
+    title = item["titulo"]
+    text = f'{title} {item["resumo"]}'
+    if RIGHT_ACTORS.search(text):
+        return "Liderança, partido ou movimento da direita brasileira citado no título ou resumo"
+    if PARTY_ROLE.search(text):
+        return "Atuação do Partido Liberal citada no título ou resumo"
+    if RIGHT_POLITICS.search(title) and BRAZIL_POLITICS.search(text):
+        return "Direita ligada à política brasileira no título e no resumo"
+    return None
 
 
 def tokens(title):
@@ -132,7 +160,7 @@ async def source(crawler, client, name, url, now):
             candidates.setdefault(link, None)
 
     items = []
-    for link, published in list(candidates.items())[:12]:
+    for link, published in list(candidates.items())[:20]:
         if urlsplit(link).hostname not in {host, f"www.{host}"}:
             continue
         soup = await page(crawler, link)
@@ -224,7 +252,13 @@ async def main():
                 print(f"{name}: falha de coleta ({type(batch).__name__}: {batch})")
             else:
                 items.extend(batch)
-        media = [item for item in items if item["fonte"] in MEDIA]
+        all_media = [item for item in items if item["fonte"] in MEDIA]
+        media = []
+        for item in all_media:
+            reason = editorial_reason(item)
+            if reason:
+                media.append(dict(item, criterio_editorial=reason))
+        print(f"Filtro editorial: {len(media)} de {len(all_media)} matérias elegíveis")
         official = [item for item in items if item["fonte"] in OFFICIAL]
         topics = rank(media, official, [], now)
         networks = await asyncio.gather(
@@ -238,8 +272,9 @@ async def main():
     for item in stories:
         date = timestamp(item["data"]).astimezone(BRASILIA).strftime("%d/%m/%Y %H:%M")
         print(f'{date} | {item["fonte"]} | {item["titulo"]}\n{item["resumo"]}\n{item["link"]}')
-    if len(stories) < 5:
-        raise SystemExit(f"Coleta incompleta: {len(stories)} de 5 notícias distintas.")
+    print(f"Resultado: {len(stories)} de até 5 pautas distintas.")
+    if not stories:
+        raise SystemExit("Nenhuma pauta elegível nas últimas 24 horas.")
 
 
 if __name__ == "__main__":
