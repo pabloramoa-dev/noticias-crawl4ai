@@ -13,6 +13,7 @@ jobs:
     env:
       HYPERFRAMES_NO_TELEMETRY: '1'
       DO_NOT_TRACK: '1'
+      PREVISAO_HF_WORKERS: '4'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -67,6 +68,47 @@ jobs:
           compile(src,str(path),'exec')
           path.write_text(src)
           FIGURINO
+          python - <<'ESTUDIO'
+          from pathlib import Path
+          
+          compor = Path('hyperframes/compor.py')
+          src = compor.read_text()
+          start = src.index('    """Telão:', src.index('def paisagem('))
+          end = src.index('\n\ndef tamanho_titulo', start)
+          src = src[:start] + """    return f'''
+          <svg class="paisagem" viewBox="0 0 1080 1920" width="1080" height="1920" xmlns="http://www.w3.org/2000/svg">
+           <defs><linearGradient id="{uid}-estudio" x2="0" y2="1"><stop stop-color="#D7E9F8"/><stop offset="1" stop-color="#F7FAFF"/></linearGradient></defs>
+           <rect width="1080" height="1920" fill="url(#{uid}-estudio)"/>
+           <path d="M0 80 Q540 260 1080 80 M0 107 Q540 287 1080 107" fill="none" stroke="#FFFFFF" stroke-width="12"/>
+           <rect x="55" y="600" width="970" height="880" rx="46" fill="#C5DCEE" stroke="#F6FAFF" stroke-width="12"/>
+           <rect x="95" y="645" width="890" height="731" rx="36" fill="#E8F2FA"/>
+           <path d="M102 1200 L214 1115 L342 1185 L507 1015 L641 1088 L812 921 L979 985" fill="none" stroke="#B5D2E9" stroke-width="13" opacity=".65"/>
+           <path d="M95 744H985 M95 905H985 M95 1066H985 M95 1227H985 M282 645V1376 M456 645V1376 M630 645V1376 M804 645V1376" fill="none" stroke="#D2E5F3" stroke-width="3"/>
+           <path d="M0 1420 Q540 1290 1080 1420 V1920 H0Z" fill="#D9E8F5"/>
+          </svg>'''
+          """ + src[end:]
+          for previous, new in {
+              '#0b1a28':'#DDEBF6', '#007F87':'#276A94', '#d63a2f':'#A23F53',
+              '#FFD166':'#F6D8A0', '#f4f1e8':'#F8FBFF',
+              'rgba(11,26,40,0.72)':'rgba(233,243,250,0.14)',
+              'rgba(0,0,0,0.42)':'rgba(65,100,128,0.10)',
+              'background-color: {INK}; border-top: 8px solid {PT};':'background-color: #E3EFF8; border-top: 8px solid #8DACC7;',
+              "'BIRA DO TEMPO'":"'BIRA'", "'BIA DA ORLA'":"'BIA'",
+              '{esc(estado.curto().upper())}':'PAUTA',
+          }.items():
+              src = src.replace(previous, new)
+          compile(src, str(compor), 'exec')
+          compor.write_text(src)
+          
+          dupla = Path('hyperframes/comunicado_dupla.py')
+          src = dupla.read_text()
+          for a, b in {'#f4f1e8':'#F8FBFF', '#d63a2f':'#A23F53', '#007F87':'#276A94',
+                       'box-shadow: 0 16px 0 #10202e':'box-shadow: 0 10px 0 #9BB7CE',
+                       '("onde", "ONDE")':'("onde", "FONTE")'}.items():
+              src = src.replace(a,b)
+          compile(src, str(dupla), 'exec')
+          dupla.write_text(src)
+          ESTUDIO
           cat > roteiro-noticias.yaml <<'ROTEIRO'
           tipo: aviso
           apresenta: bia
@@ -150,11 +192,13 @@ jobs:
           python hyperframes/comunicado_dupla.py roteiro-noticias.yaml --so-validar
       - name: Renderizar com Bia, Bira e Kokoro
         run: |
-          python hyperframes/comunicado_dupla.py roteiro-noticias.yaml --qualidade standard --out output/direita-na-pauta-personagens-novos-29-11-2026.mp4
-          ffprobe -v error -show_entries stream=codec_name,width,height:format=duration,size -of json output/direita-na-pauta-personagens-novos-29-11-2026.mp4
+          python hyperframes/comunicado_dupla.py roteiro-noticias.yaml --qualidade standard --out output/direita-na-pauta-estudio-claro-29-11-2026.mp4
+          ffmpeg -hide_banner -loglevel error -y -i output/direita-na-pauta-estudio-claro-29-11-2026.mp4 -c:v libx264 -preset veryfast -crf 23 -maxrate 3M -bufsize 6M -c:a copy -movflags +faststart output/entrega.mp4
+          mv output/entrega.mp4 output/direita-na-pauta-estudio-claro-29-11-2026.mp4
+          ffprobe -v error -show_entries stream=codec_name,width,height:format=duration,size -of json output/direita-na-pauta-estudio-claro-29-11-2026.mp4
       - uses: actions/upload-artifact@v4
         with:
-          name: direita-na-pauta-personagens-novos-29-11-2026
-          path: output/direita-na-pauta-personagens-novos-29-11-2026.mp4
+          name: direita-na-pauta-estudio-claro-29-11-2026
+          path: output/direita-na-pauta-estudio-claro-29-11-2026.mp4
           if-no-files-found: error
           retention-days: 7
