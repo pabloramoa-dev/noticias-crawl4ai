@@ -143,3 +143,11 @@ jobs:
             roteiro-noticias.yaml
           if-no-files-found: error
           retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: editorial-metadata
+          path: |
+            output/metadados-video.json
+            roteiro-noticias.yaml
+          if-no-files-found: error
+          retention-days: 30

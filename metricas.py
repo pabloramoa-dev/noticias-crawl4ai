@@ -25,7 +25,7 @@ def analyze(path):
                 continue
     for hook, rows in sorted(groups.items()):
         print(hook, "n =", len(rows))
-        for key in rows[0]:
+        for key in sorted({key for row in rows for key in row}):
             vals=[r[key] for r in rows if key in r]
             print("  ",key,round(mean(vals),2))
         if len(rows)<5:

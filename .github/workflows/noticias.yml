@@ -64,7 +64,7 @@ jobs:
 
   instagram:
     needs: render
-    if: ${{ !cancelled() && ((github.event_name == 'schedule' && needs.render.result == 'success') || (github.event_name == 'workflow_dispatch' && inputs.validar_instagram)) }}
+    if: ${{ !cancelled() && ((github.event_name == 'schedule' && vars.IG_PUBLICATION_ENABLED == 'true' && needs.render.result == 'success') || (github.event_name == 'workflow_dispatch' && inputs.validar_instagram)) }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     permissions:
@@ -155,8 +155,9 @@ jobs:
         run: |
           test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .visibility)" = public
           tag="ig-edicao-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          gh release create "$tag" edicao/output/direita-na-pauta.mp4 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "$tag" --notes "Arquivo temporário para ingestão da Meta."
+          gh release create "$tag" edicao/output/direita-na-pauta.mp4 edicao/output/capa-edicao.jpg --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "$tag" --notes "Arquivo temporário para ingestão da Meta."
           printf 'url=https://github.com/%s/releases/download/%s/direita-na-pauta.mp4\n' "$GITHUB_REPOSITORY" "$tag" >> "$GITHUB_OUTPUT"
+          printf 'cover=https://github.com/%s/releases/download/%s/capa-edicao.jpg\n' "$GITHUB_REPOSITORY" "$tag" >> "$GITHUB_OUTPUT"
       - name: Publicar Reel
         if: steps.destino.outputs.publicar == 'true'
         env:
@@ -164,6 +165,8 @@ jobs:
           IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
           META_GRAPH_VERSION: ${{ vars.META_GRAPH_VERSION }}
           VIDEO_URL: ${{ steps.media.outputs.url }}
+          PREVISAO_CAPA_URL: ${{ steps.media.outputs.cover }}
+          PREVISAO_CAPA_MS: "1000"
         run: |
           python - <<'PY'
           import os

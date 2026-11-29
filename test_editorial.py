@@ -23,3 +23,10 @@ class EditorialTests(unittest.TestCase):
         self.assertEqual(script["falas"][1]["quem"],"bira")
         self.assertEqual(script["duracao_referencia_segundos"],100)
         self.assertIn("SIGA",script["falas"][-1]["chamada"])
+
+    def test_ganchos_sem_repeticao_edicao(self):
+        stories=[dict(self.story,link=f"https://example.org/{i}",titulo=f"Governo anuncia proposta número {i}") for i in range(5)]
+        result=build({"coleta":self.now.isoformat(),"noticias":stories})
+        ids=[m["gancho"] for m in result["metadados_editoriais"]]
+        self.assertEqual(len(ids),len(set(ids)))
+        self.assertEqual(sum(f["quem"]=="bira" for f in result["falas"]),5)

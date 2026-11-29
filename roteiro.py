@@ -15,9 +15,13 @@ COMMENTS = (
     (r"câmara|senado|congresso|bancada|motta|alcolumbre", "Para a direita, a capacidade de reunir votos importa. Minha cobrança é que os acordos venham acompanhados de compromissos públicos."),
     (r"stf|supremo|justiça|ministro", "Na minha leitura, esse tema exige respeito à separação de Poderes, decisões bem fundamentadas e critérios claros, aplicados da mesma forma a todos."),
     (r"uti|hospital|saúde|alta médica|internação", "Aqui, mesmo com o interesse dos eleitores de direita, minha referência é o boletim médico. A recuperação deve ser acompanhada sem especulação."),
+    (r"segurança|polícia|crime|violência", "Na minha leitura, segurança pública exige proteção à população, respeito à lei e avaliação de resultados. O anúncio precisa vir acompanhado de indicadores verificáveis."),
+    (r"educação|escola|universidade", "Na minha leitura, a prioridade deve ser a aprendizagem e a aplicação transparente dos recursos. É importante conhecer os critérios, os resultados esperados e a forma de avaliação."),
+    (r"juros|inflação|economia|pib|dólar", "Minha análise econômica enfatiza estabilidade de preços, responsabilidade fiscal e previsibilidade. Vale acompanhar os dados oficiais e os efeitos concretos sobre famílias e empresas."),
+    (r"energia|transporte|saneamento|habitação", "Na minha leitura, é preciso avaliar o custo, a qualidade do serviço e a execução da política. Resultados e contratos devem ser transparentes."),
     (r"eleiç|candid|alianç|partido", "Para o eleitor de direita, vale observar os compromissos assumidos e cobrar que as lideranças expliquem como pretendem colocá-los em prática."),
 )
-FALLBACK = "Na minha leitura, cabe à direita explicar quais medidas concretas defende e dar transparência aos próximos passos."
+FALLBACK = "Na minha leitura, o ponto central é saber quem será afetado, quais são os custos e quais mecanismos de fiscalização existem. A análise depende desses dados."
 
 
 def clean(text):
