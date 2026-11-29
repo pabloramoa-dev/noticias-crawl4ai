@@ -1,0 +1,33 @@
+name: Coletar notícias
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [coleta.py, .github/workflows/noticias.yml]
+  schedule:
+    - cron: '0 9,20 * * *'
+
+permissions:
+  contents: read
+concurrency:
+  group: noticias
+  cancel-in-progress: false
+
+jobs:
+  coleta:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'crawl4ai==0.8.0' 'feedparser==6.0.12'
+      - run: python -m playwright install --with-deps chromium
+      - run: python coleta.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: boletim
+          path: boletim.json
+          retention-days: 7
