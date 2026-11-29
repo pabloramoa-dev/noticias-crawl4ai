@@ -119,22 +119,27 @@ jobs:
                        'box-shadow: 0 16px 0 #10202e':'box-shadow: 0 10px 0 #9BB7CE',
                        "('onde', 'ONDE')":"('fonte', 'FONTE')", 'else 80\n    miolo': 'else 64 if len(nome) > 62 else 80\n    miolo'}.items():
               src = src.replace(a,b)
+          # Primeira cena mostra a mesma ficha jornalística, sem mascote de previsão.
+          src = src.replace("C.FAB['abertura'] = cena_abertura_comunicado", "C.FAB['abertura'] = cena_cartaz")
           compile(src, str(dupla), 'exec')
           dupla.write_text(src)
           ESTUDIO
-          python edicao/roteiro.py edicao/boletim.json roteiro-noticias.yaml
+          cp edicao/roteiro-noticias.yaml roteiro-noticias.yaml
           python hyperframes/comunicado_dupla.py roteiro-noticias.yaml --so-validar
       - name: Renderizar com Bia, Bira e Kokoro
         run: |
           python hyperframes/comunicado_dupla.py roteiro-noticias.yaml --qualidade standard --out output/direita-na-pauta.mp4
           ffmpeg -hide_banner -loglevel error -y -i output/direita-na-pauta.mp4 -c:v libx264 -preset veryfast -crf 23 -maxrate 3M -bufsize 6M -c:a copy -movflags +faststart output/entrega.mp4
           mv output/entrega.mp4 output/direita-na-pauta.mp4
-          ffprobe -v error -show_entries stream=codec_name,width,height:format=duration,size -of json output/direita-na-pauta.mp4
+          ffprobe -v error -show_entries stream=codec_name,width,height:format=duration,size -of json output/direita-na-pauta.mp4 | tee output/metadados-video.json
+          ffmpeg -hide_banner -loglevel error -y -ss 1 -i output/direita-na-pauta.mp4 -frames:v 1 -q:v 2 output/capa-edicao.jpg
       - uses: actions/upload-artifact@v4
         with:
           name: direita-na-pauta
           path: |
             output/direita-na-pauta.mp4
+            output/capa-edicao.jpg
+            output/metadados-video.json
             roteiro-noticias.yaml
           if-no-files-found: error
           retention-days: 7

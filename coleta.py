@@ -292,6 +292,33 @@ def rank(media, official, posts, now, history=(), limit=5):
                            atualizacao=bool(previous)))
     return sorted(ranked, key=lambda item: (item["pontuacao"], item["data"]), reverse=True)[:limit]
 
+async def discovery(client, topics, now):
+    feeds = [
+        ("Google Trends", "https://trends.google.com/trending/rss?geo=BR"),
+        ("Google Notícias", "https://news.google.com/rss/search?q=politica+brasil+when%3A1d&hl=pt-BR&gl=BR&ceid=BR%3Apt-419"),
+    ]
+    async def scan(name, url):
+        try:
+            response = await client.get(url, follow_redirects=True)
+            response.raise_for_status()
+            rows = feedparser.parse(response.content).entries[:40]
+            result = []
+            for row in rows:
+                title = row.get("title", "")
+                date = timestamp(row.get("published"))
+                if date and not now-timedelta(hours=24) <= date <= now:
+                    continue
+                for item in topics:
+                    if similarity(tokens(title), tokens(item["titulo"])) >= .30:
+                        result.append(dict(autor=name, data=date.isoformat() if date else None,
+                                           link=row.get("link", url), tema=item["link"]))
+            print(f"{name}: {len(rows)} sinais de descoberta; {len(result)} correspondências")
+            return result
+        except Exception as error:
+            print(f"{name}: indisponível ({type(error).__name__})")
+            return []
+    return [p for result in await asyncio.gather(*(scan(n,u) for n,u in feeds)) for p in result]
+
 async def main():
     now = datetime.now(timezone.utc)
     browser = BrowserConfig(browser_type="chromium", headless=True, verbose=False)
@@ -324,6 +351,7 @@ async def main():
         topics = rank(media, official, [], now, history, limit=20)
         networks = await asyncio.gather(
             bluesky(client, topics, now),
+            discovery(client, topics, now),
             *(youtube(client, name, channel, topics, now) for name, channel in YOUTUBE.items()),
         )
         posts = [post for network in networks for post in network]

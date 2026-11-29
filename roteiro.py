@@ -33,9 +33,11 @@ CTA = (
     "Siga o perfil para não perder a próxima edição.",
     "Informação e análise, sem enrolação. Siga o Direita na Pauta.",
 )
-def choose_hook(story, used, seed):
+def choose_hook(story, used, seed, recent=()):
     text = story["titulo"] + " " + story["resumo"]
     available = [h for h in HOOKS if h["id"] not in used and (not h["pattern"] or re.search(h["pattern"], text, re.I))]
+    fresh = [h for h in available if h["id"] not in recent]
+    available = fresh or available
     specific = [h for h in available if h["pattern"]]
     candidates = specific or available or [HOOKS[0]]
     number = int(hashlib.sha256((seed+story["link"]).encode()).hexdigest()[:12],16)
@@ -58,12 +60,19 @@ def build(report):
     date = datetime.fromisoformat(report["coleta"]).astimezone(ZoneInfo("America/Sao_Paulo"))
     seed = date.strftime("%Y-%m-%d-%H")
     lines, used, metadata = [], set(), []
+    history_file = Path('.editorial/ganchos.json')
+    try:
+        history = json.loads(history_file.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        history = []
+    from datetime import timedelta
+    history = [h for h in history if datetime.fromisoformat(h['data']) >= date-timedelta(days=7)]
     for index, story in enumerate(stories, 1):
         title = clean(story["titulo"])
         source = story["fonte"]
         summary = clean(story["resumo"]).rstrip(".!? ")
         summary = re.sub(r"\b8 de janeiro\b", "oito de janeiro", summary, flags=re.I)
-        hook = choose_hook(story, used, seed)
+        hook = choose_hook(story, used, seed, {h['id'] for h in history})
         used.add(hook["id"])
         factual = trim(summary+".", 32)
         if not factual or factual.rstrip(".").casefold() == title.rstrip(".").casefold():
@@ -72,14 +81,18 @@ def build(report):
         intro = headline + " Fonte: " + source + "."
         if factual and factual.casefold() != headline.casefold():
             intro += " " + factual
-        if index > 1 and hook["frase"]:
-            intro = hook["frase"] + " " + intro
+        if hook["frase"]:
+            # O fato sempre vem antes de qualquer transição.
+            intro = headline + " " + hook["frase"] + " Fonte: " + source + "." + (" " + factual if factual else "")
         comment = next((comment for term, comment in COMMENTS if re.search(term, title+" "+summary, re.I)), FALLBACK)
         lines.extend([
-            dict(cena="abertura" if index==1 else "cartaz", quem="bia", rotulo=f"{index}/{len(stories)} • NOTÍCIA", nome=title, fonte=source, fala=intro, legenda=intro),
+            dict(cena="abertura" if index==1 else "cartaz", quem="bia", rotulo=f"{index}/{len(stories)} • NOTÍCIA", nome=title, fonte=source, detalhe=hook["frase"], fala=intro, legenda=intro),
             dict(cena="cartaz", quem="bira", rotulo=f"{index}/{len(stories)} • OPINIÃO", nome=title, fonte="Análise conservadora", fala=comment, legenda=comment),
         ])
         metadata.append(dict(numero=index,gancho=hook["id"],frase=hook["frase"],titulo=title,fonte=source,link=story["link"]))
+    if report.get("registrar_ganchos"):
+        history_file.parent.mkdir(exist_ok=True)
+        history_file.write_text(json.dumps(history + [{"id":m["gancho"], "data":date.isoformat()} for m in metadata], ensure_ascii=False, indent=2), encoding="utf-8")
     cta = CTA[int(hashlib.sha256(seed.encode()).hexdigest()[:8],16)%len(CTA)]
     lines.append(dict(cena="cta", quem="bia", chamada="SIGA @DIREITANAPAUTA", sub="Notícias e comentários", fala=cta))
     caption = "Direita na Pauta | Notícias e comentários\n" + "\n".join(f"{m['numero']}. {m['titulo']} — {m['fonte']}" for m in metadata) + "\n@direitanapauta"
@@ -93,8 +106,10 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("boletim", type=Path)
     parser.add_argument("saida", type=Path)
+    parser.add_argument("--registrar-ganchos", action="store_true")
     args = parser.parse_args()
     report = json.loads(args.boletim.read_text(encoding="utf-8"))
+    report["registrar_ganchos"] = args.registrar_ganchos
     args.saida.write_text(yaml.safe_dump(build(report), allow_unicode=True, sort_keys=False), encoding="utf-8")
 
 

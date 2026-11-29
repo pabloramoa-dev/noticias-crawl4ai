@@ -43,6 +43,7 @@ jobs:
           restore-keys: |
             editorial-
       - run: python coleta.py
+      - run: python roteiro.py boletim.json roteiro-noticias.yaml --registrar-ganchos
       - uses: actions/cache/save@v4
         if: github.event_name == 'schedule'
         with:
@@ -52,7 +53,9 @@ jobs:
         if: always()
         with:
           name: boletim
-          path: boletim.json
+          path: |
+            boletim.json
+            roteiro-noticias.yaml
           retention-days: 7
 
   render:
