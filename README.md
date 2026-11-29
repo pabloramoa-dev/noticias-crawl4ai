@@ -9,7 +9,7 @@ Para entrar no boletim, a matéria precisa ter data de publicação entre o iní
 Para executar localmente com Python 3.12:
 
 ```sh
-python -m pip install 'crawl4ai==0.9.6' 'feedparser==6.0.12'
+python -m pip install 'crawl4ai==0.9.6' 'feedparser==6.0.12' 'python-dateutil==2.9.0.post0' 'httpx>=0.28,<1' 'beautifulsoup4>=4.13,<5'
 python -m playwright install chromium
 python coleta.py
 ```
