@@ -26,6 +26,10 @@ OFFICIAL = {
     "STF": "https://noticias.stf.jus.br/",
     "Planalto": "https://www.gov.br/planalto/pt-br/acompanhe-o-planalto/noticias",
 }
+YOUTUBE = {
+    "Jovem Pan News": "UCP391YRAjSOdM_bwievgaZA",
+    "Gazeta do Povo": "UCWdGgeyOnCOGnvhNdbVl1dQ",
+}
 BRASILIA = ZoneInfo("America/Sao_Paulo")
 STOP = set("para pelo pela sobre após desde como mais entre contra diz que dos das uma com por seu sua sob será são".split())
 IMPACT = set("congresso senado governo stf economia inflação saúde educação segurança eleição impostos orçamento justiça".split())
@@ -83,7 +87,15 @@ def extract(soup, url, name, date_hint=None):
         paragraph = soup.select_one("article p")
         summary = paragraph.get_text(" ", strip=True) if paragraph else ""
     if title and date and summary:
-        return {"titulo": title, "resumo": summary[:420], "data": date.isoformat(), "fonte": name, "link": url}
+        references = []
+        for tag in soup.select("article a[href], main a[href]"):
+            link = urljoin(url, tag["href"])
+            parts = urlsplit(link)
+            host = parts.hostname or ""
+            if parts.scheme == "https" and host != urlsplit(url).hostname and host.endswith((".gov.br", ".jus.br", ".leg.br")):
+                references.append(canonical(link))
+        return {"titulo": title, "resumo": summary.strip()[:420], "data": date.isoformat(),
+                "fonte": name, "link": url, "links_oficiais_citados": list(dict.fromkeys(references))[:5]}
 
 
 async def source(crawler, client, name, url, now):
@@ -131,7 +143,29 @@ async def source(crawler, client, name, url, now):
     return items
 
 
-async def social(client, items, now):
+async def youtube(client, name, channel, items, now):
+    try:
+        response = await client.get("https://www.youtube.com/feeds/videos.xml", params={"channel_id": channel})
+        response.raise_for_status()
+    except httpx.HTTPError as error:
+        print(f"YouTube / {name}: {error}")
+        return []
+    matches = []
+    fresh_count = 0
+    for video in feedparser.parse(response.content).entries:
+        date = timestamp(video.get("published"))
+        if not date or not now - timedelta(hours=24) <= date <= now:
+            continue
+        fresh_count += 1
+        for item in items:
+            if similarity(tokens(video.title), tokens(item["titulo"])) >= 0.30:
+                matches.append({"autor": name, "data": date.isoformat(), "link": video.link,
+                                "tema": item["link"]})
+    print(f"YouTube / {name}: {fresh_count} publicações recentes, {len(matches)} correspondências")
+    return matches
+
+
+async def bluesky(client, items, now):
     endpoint = "https://public.api.bsky.app/xrpc/app.bsky.feed.searchPosts"
     matches = []
     for item in items:
@@ -140,7 +174,7 @@ async def social(client, items, now):
             response = await client.get(endpoint, params={"q": query, "lang": "pt", "limit": 15})
             response.raise_for_status()
         except httpx.HTTPError as error:
-            print(f"Bluesky indisponível: {type(error).__name__}")
+            print(f"Bluesky indisponível: {error}")
             return matches
         for post in response.json().get("posts", []):
             record = post.get("record", {})
@@ -192,7 +226,12 @@ async def main():
                 items.extend(batch)
         media = [item for item in items if item["fonte"] in MEDIA]
         official = [item for item in items if item["fonte"] in OFFICIAL]
-        posts = await social(client, rank(media, official, [], now), now)
+        topics = rank(media, official, [], now)
+        networks = await asyncio.gather(
+            bluesky(client, topics, now),
+            *(youtube(client, name, channel, topics, now) for name, channel in YOUTUBE.items()),
+        )
+        posts = [post for network in networks for post in network]
     stories = rank(media, official, posts, now)
     report = {"coleta": now.isoformat(), "noticias": stories}
     Path("boletim.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
