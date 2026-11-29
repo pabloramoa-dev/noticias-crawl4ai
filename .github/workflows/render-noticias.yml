@@ -37,6 +37,36 @@ jobs:
           sed -i -E '/^marca:/c marca: "DIREITA NA PAUTA"' config/estado.yaml
           sed -i -E '/^marca_falada:/c marca_falada: "Direita na Pauta"' config/estado.yaml
           sed -i -E '/^handle:/c handle: direitanapauta' config/estado.yaml
+          python - <<'FIGURINO'
+          from pathlib import Path
+
+          path = Path('hyperframes/compor.py')
+          src = path.read_text()
+          a = src.index('    cabelo_tras = rect')
+          b = src.index("    olhos = ''", a)
+          src = src[:a] + '''    camisa = '#6D294B' if bia else '#203852'
+              pele = '#B46D4E' if bia else '#D19872'
+              cabelo = '#251927' if bia else '#55545F'
+              cabelo_tras = rect(0, 1.45, 1.83, 1.9, .68, cabelo) if bia else ''
+              if bia:
+                  cab = '<path d="M121 205 Q95 112 147 76 Q207 30 271 73 Q359 40 393 120 L390 205 Q328 156 280 111 Q229 180 121 205Z" fill="#251927" stroke="#101926" stroke-width="8"/>'
+                  cab += '<path d="M116 226 Q97 288 135 347 L151 314 L141 233Z M398 216 Q422 283 382 337 L369 306 L379 226Z" fill="#251927" stroke="#101926" stroke-width="7"/>'
+                  acessorio = '<circle cx="132" cy="270" r="10" fill="#FFCC78" stroke="#101926" stroke-width="4"/><circle cx="388" cy="270" r="10" fill="#FFCC78" stroke="#101926" stroke-width="4"/>'
+                  roupa = '<path d="M219 392 L260 538 L301 392Z" fill="#F7E6E0"/><path d="M219 392 L191 449 L261 537 M301 392 L330 449 L259 537" fill="none" stroke="#32182A" stroke-width="8" stroke-linejoin="round"/>'
+                  rosto = (1.60, 1.94, .75)
+              else:
+                  cab = '<path d="M119 179 Q103 124 146 82 Q191 33 291 54 Q365 62 398 121 L391 174 L360 144 Q278 139 222 96 Q180 148 119 179Z" fill="#55545F" stroke="#101926" stroke-width="8"/><path d="M148 112 Q194 72 224 76 M259 74 Q296 78 325 97" fill="none" stroke="#96929D" stroke-width="10" stroke-linecap="round"/>'
+                  acessorio = '<g fill="none" stroke="#192539" stroke-width="8"><rect x="174" y="189" width="69" height="55" rx="13"/><rect x="276" y="189" width="69" height="55" rx="13"/><path d="M243 211 Q259 199 276 211"/></g><path d="M182 282 Q194 334 223 352 Q260 368 296 352 Q331 331 339 282 Q310 327 288 326 L229 326 Q205 319 182 282Z" fill="#69636B" opacity=".86"/>'
+                  roupa = '<path d="M212 388 L260 537 L307 388Z" fill="#E5EFF7"/><path d="M252 415 L268 415 L275 487 L260 523 L245 487Z" fill="#A84C42"/><path d="M212 388 L191 447 L260 537 L330 447 L307 388" fill="none" stroke="#102037" stroke-width="8" stroke-linejoin="round"/>'
+                  rosto = (1.76, 1.88, .48)
+          ''' + src[b:]
+          src = src.replace('  <path d="M{X(-.26)', '  <path opacity="0" d="M{X(-.26)', 1)
+          src = src.replace('  <text x="{X(.36):.1f}" y="{Y(-.24):.1f}" text-anchor="middle" font-family="BarlowC" font-size="44" fill="{c["logo"]}">{esc(estado.uf())}</text>', '  {roupa}', 1)
+          src = src.replace('{rect(0, 1.5, 1.72, 1.9, .67, pele)}','{rect(0, 1.5, *rosto, pele)}', 1)
+          src = src.replace('  {sob}\n', '  {sob}\n  {acessorio}\n', 1)
+          compile(src,str(path),'exec')
+          path.write_text(src)
+          FIGURINO
           cat > roteiro-noticias.yaml <<'ROTEIRO'
           tipo: aviso
           apresenta: bia
@@ -120,11 +150,11 @@ jobs:
           python hyperframes/comunicado_dupla.py roteiro-noticias.yaml --so-validar
       - name: Renderizar com Bia, Bira e Kokoro
         run: |
-          python hyperframes/comunicado_dupla.py roteiro-noticias.yaml --qualidade standard --out output/direita-na-pauta-bia-e-bira-29-11-2026.mp4
-          ffprobe -v error -show_entries stream=codec_name,width,height:format=duration,size -of json output/direita-na-pauta-bia-e-bira-29-11-2026.mp4
+          python hyperframes/comunicado_dupla.py roteiro-noticias.yaml --qualidade standard --out output/direita-na-pauta-personagens-novos-29-11-2026.mp4
+          ffprobe -v error -show_entries stream=codec_name,width,height:format=duration,size -of json output/direita-na-pauta-personagens-novos-29-11-2026.mp4
       - uses: actions/upload-artifact@v4
         with:
-          name: direita-na-pauta-bia-e-bira-29-11-2026
-          path: output/direita-na-pauta-bia-e-bira-29-11-2026.mp4
+          name: direita-na-pauta-personagens-novos-29-11-2026
+          path: output/direita-na-pauta-personagens-novos-29-11-2026.mp4
           if-no-files-found: error
           retention-days: 7
