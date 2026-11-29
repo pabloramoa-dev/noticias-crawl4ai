@@ -215,11 +215,26 @@ async def bluesky(client, items, now):
     return list({(post["tema"], post["link"]): post for post in matches}.values())
 
 
+def editorial_event(item):
+    text = f'{item["titulo"]} {item["resumo"]}'.casefold()
+    if "michelle" in text and "senado" in text and re.search(r"comando|chefiar|presidência|alcolumbre", text):
+        return "michelle-disputa-senado"
+    if re.search(r"\bcarlos\b", text) and re.search(r"anistia|indulto", text) and re.search(r"\bpt\b|edinho", text):
+        return "carlos-resposta-anistia"
+    if "valdemar" in text and "lula" in text and re.search(r"encontr|reuni|convers", text):
+        return "valdemar-encontro-lula"
+    if "bolsonaro" in text and re.search(r"\b(?:uti|df star|boletim médico)\b", text):
+        return "bolsonaro-boletim-hospital"
+    return None
+
+
 def rank(media, official, posts, now):
     groups = []
     for item in sorted(media, key=lambda row: row["data"], reverse=True):
         words = tokens(item["titulo"])
+        event = editorial_event(item)
         group = next((group for group in groups if item["link"] == group[0]["link"]
+                      or (event and event == editorial_event(group[0]))
                       or similarity(words, tokens(group[0]["titulo"])) >= 0.48), None)
         if group is None:
             groups.append([item])
