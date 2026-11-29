@@ -23,6 +23,7 @@ concurrency:
 
 jobs:
   coleta:
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.validar_instagram }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -46,11 +47,12 @@ jobs:
 
   instagram:
     needs: render
-    if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.validar_instagram) }}
+    if: ${{ !cancelled() && ((github.event_name == 'schedule' && needs.render.result == 'success') || (github.event_name == 'workflow_dispatch' && inputs.validar_instagram)) }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     permissions:
       contents: write
+      actions: read
     env:
       GH_TOKEN: ${{ github.token }}
       EXPECTED_IG_USERNAME: direitanapauta
