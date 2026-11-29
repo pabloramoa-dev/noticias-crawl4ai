@@ -97,6 +97,14 @@ jobs:
               '{esc(estado.curto().upper())}':'PAUTA',
           }.items():
               src = src.replace(previous, new)
+          start = src.index('def ticker(p):')
+          end = src.index('\n\ndef ', start)
+          src = src[:start] + '''def ticker(p):
+              return ('<div class="tk-faixa" style="z-index:2"><div class="tk-rot">PAUTA</div>'
+                      '<div class="tk-janela"><div id="tk-trilho" style="padding-left:28px">@DIREITANAPAUTA</div></div></div>')
+          ''' + src[end:]
+          src = '\n'.join(line for line in src.split('\n') if 'trilho.scrollWidth / 2' not in line and 'var trilho = document.getElementById' not in line)
+          src = src.replace('bottom: 0; z-index: 320; background-color: #E3EFF8', 'bottom: 0; z-index: 912; background-color: #E3EFF8')
           compile(src, str(compor), 'exec')
           compor.write_text(src)
           
