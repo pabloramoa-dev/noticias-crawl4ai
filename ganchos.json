@@ -1,0 +1,152 @@
+[
+  {
+    "id": "fato",
+    "frase": "",
+    "pattern": ""
+  },
+  {
+    "id": "consequencia",
+    "frase": "O que muda?",
+    "pattern": "decisão|medida|regra|lei"
+  },
+  {
+    "id": "pergunta",
+    "frase": "Qual é o próximo passo?",
+    "pattern": "proposta|projeto|votação"
+  },
+  {
+    "id": "numero",
+    "frase": "Os números da notícia:",
+    "pattern": "\\d"
+  },
+  {
+    "id": "bolso",
+    "frase": "O que isso significa para o bolso?",
+    "pattern": "imposto|juros|inflação|tribut|tarifa"
+  },
+  {
+    "id": "mudanca",
+    "frase": "Uma mudança na pauta:",
+    "pattern": "mudança|muda|alter|recu"
+  },
+  {
+    "id": "oficial",
+    "frase": "O anúncio:",
+    "pattern": "publica|anuncia|divulga"
+  },
+  {
+    "id": "explicacao",
+    "frase": "Entenda a medida:",
+    "pattern": "medida|projeto|proposta"
+  },
+  {
+    "id": "comparacao",
+    "frase": "O novo cenário:",
+    "pattern": "aument|redu|queda|alta"
+  },
+  {
+    "id": "prazo",
+    "frase": "Atenção ao prazo:",
+    "pattern": "prazo|até|vigência"
+  },
+  {
+    "id": "contexto",
+    "frase": "O contexto da notícia:",
+    "pattern": ""
+  },
+  {
+    "id": "documento",
+    "frase": "O que diz o documento?",
+    "pattern": "relatório|documento|parecer"
+  },
+  {
+    "id": "atualizacao",
+    "frase": "A atualização do caso:",
+    "pattern": "atualiza|novo|desdobramento"
+  },
+  {
+    "id": "divergencia",
+    "frase": "As posições em debate:",
+    "pattern": "diverge|discord|debate|disputa"
+  },
+  {
+    "id": "declaracao",
+    "frase": "A declaração em destaque:",
+    "pattern": "afirma|diz|declara"
+  },
+  {
+    "id": "votacao",
+    "frase": "O resultado da votação:",
+    "pattern": "aprova|rejeita|vota"
+  },
+  {
+    "id": "posicao",
+    "frase": "A posição anunciada:",
+    "pattern": "defende|afirma|anuncia"
+  },
+  {
+    "id": "esclarecimento",
+    "frase": "Em que fase está a proposta?",
+    "pattern": "projeto|proposta|tramita"
+  },
+  {
+    "id": "proximo",
+    "frase": "O próximo passo em discussão:",
+    "pattern": "tramita|proposta|projeto"
+  },
+  {
+    "id": "fiscalizacao",
+    "frase": "O que está sob fiscalização?",
+    "pattern": "tcu|auditoria|fiscaliza"
+  },
+  {
+    "id": "economia",
+    "frase": "Os dados da economia:",
+    "pattern": "economia|inflação|pib|juros"
+  },
+  {
+    "id": "abrangencia",
+    "frase": "Quem é afetado?",
+    "pattern": "benefício|trabalhador|servidor|consumidor"
+  },
+  {
+    "id": "cronologia",
+    "frase": "O desenvolvimento do caso:",
+    "pattern": "após|depois|desde"
+  },
+  {
+    "id": "fase",
+    "frase": "O que foi anunciado?",
+    "pattern": "anuncia|proposta"
+  },
+  {
+    "id": "servico",
+    "frase": "Informação de utilidade pública:",
+    "pattern": "serviço|prazo|benefício"
+  },
+  {
+    "id": "balanco",
+    "frase": "O novo balanço:",
+    "pattern": "balanço|dados|números"
+  },
+  {
+    "id": "reuniao",
+    "frase": "A reunião em pauta:",
+    "pattern": "reunião|encontro"
+  },
+  {
+    "id": "correcao",
+    "frase": "A informação atualizada:",
+    "pattern": "corrige|retifica|atualiza"
+  },
+  {
+    "id": "cenario",
+    "frase": "Os caminhos em discussão:",
+    "pattern": "debate|proposta|negociação"
+  },
+  {
+    "id": "sintese",
+    "frase": "O ponto central:",
+    "pattern": ""
+  }
+]

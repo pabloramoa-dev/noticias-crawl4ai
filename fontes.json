@@ -1,0 +1,42 @@
+{
+  "progressistas": {
+    "Brasil 247": "https://www.brasil247.com/",
+    "Brasil de Fato": "https://www.brasildefato.com.br/",
+    "CartaCapital": "https://www.cartacapital.com.br/",
+    "Revista Fórum": "https://revistaforum.com.br/",
+    "Diário do Centro do Mundo": "https://www.diariodocentrodomundo.com.br/",
+    "Jornal GGN": "https://jornalggn.com.br/",
+    "ICL Notícias": "https://iclnoticias.com.br/",
+    "Mídia Ninja": "https://midianinja.org/",
+    "Opera Mundi": "https://operamundi.uol.com.br/",
+    "Outras Palavras": "https://outraspalavras.net/",
+    "Pragmatismo Político": "https://www.pragmatismopolitico.com.br/",
+    "Rede Brasil Atual": "https://www.redebrasilatual.com.br/",
+    "TVT News": "https://tvtnews.com.br/",
+    "O Cafezinho": "https://www.ocafezinho.com/",
+    "Viomundo": "https://www.viomundo.com.br/",
+    "Sul21": "https://sul21.com.br/",
+    "Portal Vermelho": "https://vermelho.org.br/",
+    "Jornalistas Livres": "https://jornalistaslivres.org/",
+    "Esquerda Online": "https://esquerdaonline.com.br/",
+    "Le Monde Diplomatique Brasil": "https://diplomatique.org.br/"
+  },
+  "complementares": {
+    "Pleno.News": "https://pleno.news/",
+    "Diário do Poder": "https://diariodopoder.com.br/",
+    "Conexão Política": "https://www.conexaopolitica.com.br/",
+    "CNN Brasil": "https://www.cnnbrasil.com.br/politica/",
+    "InfoMoney": "https://www.infomoney.com.br/",
+    "Reuters": "https://www.reuters.com/world/americas/",
+    "G1 Política": "https://g1.globo.com/politica/",
+    "Agência Pública": "https://apublica.org/",
+    "Intercept Brasil": "https://www.intercept.com.br/"
+  },
+  "oficiais": {
+    "TCU": "https://portal.tcu.gov.br/imprensa/noticias/",
+    "Diário Oficial": "https://www.in.gov.br/",
+    "Banco Central": "https://www.bcb.gov.br/",
+    "IBGE": "https://agenciadenoticias.ibge.gov.br/",
+    "TSE": "https://www.tse.jus.br/comunicacao/noticias"
+  }
+}

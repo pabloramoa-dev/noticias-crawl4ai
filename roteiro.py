@@ -1,5 +1,6 @@
 """Build the newsroom script from the current run's verified-date candidates."""
 import argparse
+import hashlib
 import json
 import re
 from datetime import datetime
@@ -24,34 +25,68 @@ def clean(text):
     return re.sub(r"\s*(?:Leia (?:mais|na Gazeta do Povo)|Clique aqui)[.!]?$", "", text, flags=re.I).strip()
 
 
+HOOKS = json.loads(Path(__file__).with_name("ganchos.json").read_text(encoding="utf-8"))
+CTA = (
+    "Siga o Direita na Pauta para acompanhar as próximas notícias.",
+    "Notícias e comentários todos os dias. Siga o perfil.",
+    "Acompanhe os próximos desdobramentos aqui no Direita na Pauta.",
+    "Siga o perfil para não perder a próxima edição.",
+    "Informação e análise, sem enrolação. Siga o Direita na Pauta.",
+)
+def choose_hook(story, used, seed):
+    text = story["titulo"] + " " + story["resumo"]
+    available = [h for h in HOOKS if h["id"] not in used and (not h["pattern"] or re.search(h["pattern"], text, re.I))]
+    specific = [h for h in available if h["pattern"]]
+    candidates = specific or available or [HOOKS[0]]
+    number = int(hashlib.sha256((seed+story["link"]).encode()).hexdigest()[:12],16)
+    return candidates[number % len(candidates)]
+
+def trim(text, max_words):
+    if len(text.split()) <= max_words:
+        return text
+    result = []
+    for sentence in re.split(r"(?<=[.!?])\s+", text):
+        if len(" ".join(result+[sentence]).split()) > max_words:
+            break
+        result.append(sentence)
+    return " ".join(result).strip()
+
 def build(report):
     stories = report["noticias"][:5]
     if not stories:
         raise ValueError("A edição precisa de pelo menos uma pauta elegível.")
     date = datetime.fromisoformat(report["coleta"]).astimezone(ZoneInfo("America/Sao_Paulo"))
-    count = {1: "uma pauta", 2: "duas pautas", 3: "três pautas", 4: "quatro pautas", 5: "cinco pautas"}
-    lines = [dict(cena="abertura", quem="bia",
-                  fala=f"Direita na Pauta. Eu sou Bia. Nesta edição, {count[len(stories)]} sobre a direita brasileira, com análise do Bira.")]
-    for story in stories:
+    seed = date.strftime("%Y-%m-%d-%H")
+    lines, used, metadata = [], set(), []
+    for index, story in enumerate(stories, 1):
         title = clean(story["titulo"])
         source = story["fonte"]
         summary = clean(story["resumo"]).rstrip(".!? ")
-        if len(summary) < 25 or summary.casefold() == title.casefold():
-            summary = title.rstrip(".!? ")
         summary = re.sub(r"\b8 de janeiro\b", "oito de janeiro", summary, flags=re.I)
-        comment = next((comment for term, comment in COMMENTS if re.search(term, title, re.I)), FALLBACK)
+        hook = choose_hook(story, used, seed)
+        used.add(hook["id"])
+        factual = trim(summary+".", 32)
+        if not factual or factual.rstrip(".").casefold() == title.rstrip(".").casefold():
+            factual = ""
+        headline = title.rstrip(".!? ") + "."
+        intro = headline + " Fonte: " + source + "."
+        if factual and factual.casefold() != headline.casefold():
+            intro += " " + factual
+        if index > 1 and hook["frase"]:
+            intro = hook["frase"] + " " + intro
+        comment = next((comment for term, comment in COMMENTS if re.search(term, title+" "+summary, re.I)), FALLBACK)
         lines.extend([
-            dict(cena="cartaz", quem="bia", rotulo="BIA • NOTÍCIA", nome=title,
-                 fonte=source, fala=f"Segundo {source}, {summary[:1].lower() + summary[1:]}."),
-            dict(cena="cartaz", quem="bira", rotulo="BIRA • OPINIÃO", nome=title,
-                 fonte="Comentário de direita", fala=comment),
+            dict(cena="abertura" if index==1 else "cartaz", quem="bia", rotulo=f"{index}/{len(stories)} • NOTÍCIA", nome=title, fonte=source, fala=intro, legenda=intro),
+            dict(cena="cartaz", quem="bira", rotulo=f"{index}/{len(stories)} • OPINIÃO", nome=title, fonte="Análise conservadora", fala=comment, legenda=comment),
         ])
-    lines.append(dict(cena="cta", quem="bia", chamada="DIREITA NA PAUTA",
-                      sub="Notícias com Bia • Comentários com Bira",
-                      fala="Esse foi o Direita na Pauta. Obrigada pela companhia e até a próxima."))
-    return dict(tipo="aviso", apresenta="bia", titulo="DIREITA NA PAUTA",
+        metadata.append(dict(numero=index,gancho=hook["id"],frase=hook["frase"],titulo=title,fonte=source,link=story["link"]))
+    cta = CTA[int(hashlib.sha256(seed.encode()).hexdigest()[:8],16)%len(CTA)]
+    lines.append(dict(cena="cta", quem="bia", chamada="SIGA @DIREITANAPAUTA", sub="Notícias e comentários", fala=cta))
+    caption = "Direita na Pauta | Notícias e comentários\n" + "\n".join(f"{m['numero']}. {m['titulo']} — {m['fonte']}" for m in metadata) + "\n@direitanapauta"
+    return dict(tipo="aviso", apresenta="bia", titulo=metadata[0]["titulo"],
                 etiquetas=["POLÍTICA", date.strftime("%d/%m")], selo="NOTÍCIAS",
-                trilha=True, falas=lines, legenda="Direita na Pauta. Notícias e comentários. {arroba}")
+                trilha=True, falas=lines, legenda=caption, metadados_editoriais=metadata,
+                duracao_referencia_segundos=100)
 
 
 def main():

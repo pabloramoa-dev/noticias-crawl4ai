@@ -31,6 +31,10 @@ YOUTUBE = {
     "Jovem Pan News": "UCP391YRAjSOdM_bwievgaZA",
     "Gazeta do Povo": "UCWdGgeyOnCOGnvhNdbVl1dQ",
 }
+CONFIG = json.loads(Path(__file__).with_name("fontes.json").read_text(encoding="utf-8"))
+MEDIA.update(CONFIG["progressistas"])
+MEDIA.update(CONFIG["complementares"])
+OFFICIAL.update(CONFIG["oficiais"])
 BRASILIA = ZoneInfo("America/Sao_Paulo")
 STOP = set("para pelo pela sobre após desde como mais entre contra diz que dos das uma com por seu sua sob será são".split())
 IMPACT = set("congresso senado governo stf economia inflação saúde educação segurança eleição impostos orçamento justiça".split())
@@ -51,15 +55,10 @@ BRAZIL_POLITICS = re.compile(
 PARTY_ROLE = re.compile(r"(?i:\b(?:bancada|presidente|deputad[oa]|senador[a]?|candidat[oa]|líder|partido)\s+(?:(?:d[oa]|pelo|pela)\s+)?)PL\b|\(PL(?:-[A-Z]{2})?\)")
 
 
+PUBLIC = re.compile(r"polític|governo|congresso|câmara|senado|stf|justiça|eleiç|partido|minist|prefeit|deputad|senador|presidente|econom|imposto|tribut|juros|inflação|orçamento|segurança|saúde|educação|trabalh|direit|lei\b|projeto|fiscal|corrup|energia|saneamento|transporte|meio ambiente|habitação|previdência|salário|pib\b|dólar", re.I)
 def editorial_reason(item):
-    title = item["titulo"]
-    text = f'{title} {item["resumo"]}'
-    if RIGHT_ACTORS.search(text):
-        return "Liderança, partido ou movimento da direita brasileira citado no título ou resumo"
-    if PARTY_ROLE.search(text):
-        return "Atuação do Partido Liberal citada no título ou resumo"
-    if RIGHT_POLITICS.search(title) and BRAZIL_POLITICS.search(text):
-        return "Direita ligada à política brasileira no título e no resumo"
+    if PUBLIC.search(item["titulo"] + " " + item["resumo"]):
+        return "Interesse público, independentemente da orientação editorial"
     return None
 
 
@@ -115,6 +114,8 @@ def extract(soup, url, name, date_hint=None):
         paragraph = soup.select_one("article p")
         summary = paragraph.get_text(" ", strip=True) if paragraph else ""
     if title and date and summary:
+        body = " ".join(p.get_text(" ", strip=True) for p in soup.select("article p")[:12])
+        body = re.sub(r"\s+", " ", body).strip()
         references = []
         for tag in soup.select("article a[href], main a[href]"):
             link = urljoin(url, tag["href"])
@@ -123,7 +124,7 @@ def extract(soup, url, name, date_hint=None):
             if parts.scheme == "https" and host != urlsplit(url).hostname and host.endswith((".gov.br", ".jus.br", ".leg.br")):
                 references.append(canonical(link))
         return {"titulo": title, "resumo": summary.strip()[:420], "data": date.isoformat(),
-                "fonte": name, "link": url, "links_oficiais_citados": list(dict.fromkeys(references))[:5]}
+                "fonte": name, "link": url, "links_oficiais_citados": list(dict.fromkeys(references))[:5], "corpo_disponivel": len(body) >= 80}
 
 
 async def source(crawler, client, name, url, now):
@@ -146,7 +147,7 @@ async def source(crawler, client, name, url, now):
             response.raise_for_status()
         except httpx.HTTPError:
             continue
-        for item in feedparser.parse(response.content).entries[:15]:
+        for item in feedparser.parse(response.content).entries[:35]:
             link = item.get("link")
             published = item.get("published")
             date = timestamp(published)
@@ -156,11 +157,11 @@ async def source(crawler, client, name, url, now):
     for anchor in home.select("h2 a[href], h3 a[href], a[href]:has(h2), a[href]:has(h3), article a[href]"):
         link = canonical(urljoin(url, anchor["href"]))
         parts = urlsplit(link)
-        if parts.hostname in {host, f"www.{host}"} and len(parts.path.strip("/").split("/")) >= 2:
+        if parts.hostname in {host, f"www.{host}"} and bool(parts.path.strip("/")):
             candidates.setdefault(link, None)
 
     items = []
-    for link, published in list(candidates.items())[:20]:
+    for link, published in list(candidates.items())[:35]:
         if urlsplit(link).hostname not in {host, f"www.{host}"}:
             continue
         soup = await page(crawler, link)
@@ -228,44 +229,89 @@ def editorial_event(item):
     return None
 
 
-def rank(media, official, posts, now):
+HISTORY = Path(".editorial/historico.json")
+UPDATE = re.compile(r"aprova|rejeita|suspende|revoga|publica|anuncia|decide|condena|absolve|recurso|resultado|nova decisão|novo balanço|atualiza", re.I)
+
+def load_history(now):
+    try:
+        rows = json.loads(HISTORY.read_text(encoding="utf-8"))
+        return [r for r in rows if timestamp(r.get("data")) and timestamp(r["data"]) >= now - timedelta(days=7)]
+    except (OSError, ValueError, TypeError):
+        return []
+
+def same_event(a, b):
+    if a.get("link") == b.get("link"):
+        return True
+    at, bt = tokens(a["titulo"]), tokens(b["titulo"])
+    ae, be = editorial_event(a), editorial_event(b)
+    return bool(ae and ae == be) or similarity(at, bt) >= .48 or (
+        len(at & bt) >= 4 and similarity(at, bt) >= .35 and
+        similarity(tokens(a.get("resumo", "")), tokens(b.get("resumo", ""))) >= .28
+    )
+
+def is_update(item, previous):
+    return (item["link"] != previous["link"] and
+            timestamp(item["data"]) > timestamp(previous["data"]) and
+            bool(UPDATE.search(item["titulo"])) and
+            len(tokens(item["titulo"]) - tokens(previous["titulo"])) >= 3)
+
+def rank(media, official, posts, now, history=(), limit=5):
     groups = []
     for item in sorted(media, key=lambda row: row["data"], reverse=True):
-        words = tokens(item["titulo"])
-        event = editorial_event(item)
-        group = next((group for group in groups if item["link"] == group[0]["link"]
-                      or (event and event == editorial_event(group[0]))
-                      or similarity(words, tokens(group[0]["titulo"])) >= 0.48), None)
+        group = next((g for g in groups if any(same_event(item, p) for p in g)), None)
         if group is None:
             groups.append([item])
         else:
             group.append(item)
     ranked = []
-    for item, *related in groups:
+    for group in groups:
+        item = max(group, key=lambda x: (bool(x.get("corpo_disponivel")), len(x["resumo"]), x["data"]))
+        related = [x for x in group if x is not item]
         words = tokens(item["titulo"])
-        official_links = [entry for entry in official if similarity(words, tokens(entry["titulo"])) >= 0.40]
+        official_links = [entry for entry in official if same_event(item, entry)]
+        cited = item.get("links_oficiais_citados", [])
         coverage = sorted({entry["fonte"] for entry in related} - {item["fonte"]})
-        links = {entry["link"] for entry in [item, *related]}
+        links = {entry["link"] for entry in group}
         social_links = [post for post in posts if post["tema"] in links]
-        age = (now - timestamp(item["data"])).total_seconds() / 3600
-        score = 3 * len(coverage) + min(3, len(words & IMPACT)) + 2 * bool(official_links) + min(2, len(social_links)) + (1 - age / 24)
-        ranked.append(dict(item, pontuacao=round(score, 3), cobertura=coverage,
-                           fontes_oficiais_relacionadas=official_links[:3], redes_sociais=social_links[:3]))
-    return sorted(ranked, key=lambda item: (item["pontuacao"], item["data"]), reverse=True)[:5]
-
+        previous = next((p for p in history if same_event(item, p)), None)
+        if previous and not is_update(item, previous):
+            continue
+        age = max(0, (now - timestamp(item["data"])).total_seconds()/3600)
+        txt = item["titulo"] + " " + item["resumo"]
+        impact = min(25, 12 + 3 * len(words & IMPACT) + 6 * bool(PUBLIC.search(txt)))
+        confidence = min(25, 8 + 5 * len(coverage) + 5 * bool(official_links) + 2 * bool(cited) + 2 * bool(item.get("corpo_disponivel")))
+        fresh = max(0, 20 * (1-age/24))
+        consequence = min(15, 5 + 5 * bool(PUBLIC.search(txt)) + 5 * bool(re.search(r"\d|prazo|benefício|aprova|decide", txt, re.I)))
+        novelty = 7 if previous else 10
+        social = min(5, len({x["autor"] for x in social_links}))
+        score = impact + confidence + fresh + consequence + novelty + social
+        ranked.append(dict(item, pontuacao=round(score, 2), pontuacao_detalhada=dict(impacto=impact,corroboracao=confidence,recencia=round(fresh,2),consequencias=consequence,novidade=novelty,repercussao=social),
+                           cobertura=coverage, fontes_alternativas=[{"fonte": x["fonte"],"link": x["link"],"titulo":x["titulo"]} for x in related[:6]],
+                           fontes_oficiais_relacionadas=official_links[:3], redes_sociais=social_links[:3],
+                           confirmacao="corroboracao candidata; verificar conteúdo" if coverage or official_links else "fonte única; atribuir explicitamente",
+                           atualizacao=bool(previous)))
+    return sorted(ranked, key=lambda item: (item["pontuacao"], item["data"]), reverse=True)[:limit]
 
 async def main():
     now = datetime.now(timezone.utc)
     browser = BrowserConfig(browser_type="chromium", headless=True, verbose=False)
     async with AsyncWebCrawler(config=browser) as crawler, httpx.AsyncClient(timeout=12) as client:
         sources = MEDIA | OFFICIAL
-        batches = await asyncio.gather(*(source(crawler, client, name, url, now)
+        history = load_history(now)
+        semaphore = asyncio.Semaphore(8)
+        async def bounded(name, url):
+            async with semaphore:
+                return await source(crawler, client, name, url, now)
+        batches = await asyncio.gather(*(bounded(name, url)
                                          for name, url in sources.items()), return_exceptions=True)
         items = []
+        health = {}
         for name, batch in zip(sources, batches):
             if isinstance(batch, Exception):
+                health[name] = {"status": "erro", "quantidade": 0}
                 print(f"{name}: falha de coleta ({type(batch).__name__}: {batch})")
             else:
+                health[name] = {"status": "ok" if batch else "sem matérias extraídas", "quantidade": len(batch)}
                 items.extend(batch)
         all_media = [item for item in items if item["fonte"] in MEDIA]
         media = []
@@ -275,19 +321,22 @@ async def main():
                 media.append(dict(item, criterio_editorial=reason))
         print(f"Filtro editorial: {len(media)} de {len(all_media)} matérias elegíveis")
         official = [item for item in items if item["fonte"] in OFFICIAL]
-        topics = rank(media, official, [], now)
+        topics = rank(media, official, [], now, history, limit=20)
         networks = await asyncio.gather(
             bluesky(client, topics, now),
             *(youtube(client, name, channel, topics, now) for name, channel in YOUTUBE.items()),
         )
         posts = [post for network in networks for post in network]
-    stories = rank(media, official, posts, now)
-    report = {"coleta": now.isoformat(), "noticias": stories}
+    stories = rank(media, official, posts, now, history)
+    report = {"coleta": now.isoformat(), "noticias": stories, "saude_fontes": health, "total_fontes": len(sources), "total_candidatas": len(media), "sinais_sociais": len(posts)}
     Path("boletim.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     for item in stories:
         date = timestamp(item["data"]).astimezone(BRASILIA).strftime("%d/%m/%Y %H:%M")
         print(f'{date} | {item["fonte"]} | {item["titulo"]}\n{item["resumo"]}\n{item["link"]}')
     print(f"Resultado: {len(stories)} de até 5 pautas distintas.")
+    if stories:
+        HISTORY.parent.mkdir(exist_ok=True)
+        HISTORY.write_text(json.dumps(history + [{k:s[k] for k in ("titulo","resumo","data","link")} for s in stories], ensure_ascii=False, indent=2), encoding="utf-8")
     if not stories:
         raise SystemExit("Nenhuma pauta elegível nas últimas 24 horas.")
 

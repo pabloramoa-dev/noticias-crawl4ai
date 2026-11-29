@@ -13,3 +13,9 @@ python -m pip install 'crawl4ai==0.9.6' 'feedparser==6.0.12' 'python-dateutil==2
 python -m playwright install chromium
 python coleta.py
 ```
+
+## Revisão editorial
+
+Fontes configuradas em fontes.json (20 progressistas e fontes complementares/oficiais). O filtro é de interesse público, não de alinhamento político. Pontuação de 100 pontos: impacto 25, indícios de corroboracao 25, recência 20, consequências 15, novidade 10, repercussão 5. Correspondência automática não comprova a veracidade; o boletim identifica fontes únicas e candidatas à conferência. O cache editorial conserva sete dias de pautas selecionadas em execuções agendadas; não é registro definitivo de publicação. Os 30 formatos em ganchos.json são condicionados ao assunto e registrados no YAML. A primeira fala começa pelo fato; Bira preserva um comentário por notícia. Duração de referência de 100 segundos, sem corte de comentários. O teste de push gera artefatos e não publica.
+
+**Publicação:** permanece bloqueada até configurar a variável IG_CONNECTED_AT com a data/hora real de conexão (ISO 8601 com fuso) e IG_PUBLICATION_ENABLED=true; o prazo mínimo é 96 horas. Não coloque tokens em variáveis públicas. Valide o status da conta antes de habilitar. A métrica real de retenção depende de acesso ao Insights; os metadados editoriais no YAML permitem correlacionar futuras métricas com o roteiro.
