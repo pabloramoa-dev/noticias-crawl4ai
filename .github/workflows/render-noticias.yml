@@ -1,0 +1,130 @@
+name: Renderizar Direita na Pauta
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/render-noticias.yml]
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    env:
+      HYPERFRAMES_NO_TELEMETRY: '1'
+      DO_NOT_TRACK: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: pabloramoa-dev/previsao-modelo
+          ref: dcbb1cf2d4ac20dad79de337aa36bb093987f708
+          persist-credentials: false
+      - uses: ./.github/actions/setup-hyperframes
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/previsao_kokoro
+          key: kokoro-v1.0
+      - name: Dependências
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q ffmpeg espeak-ng
+          python -m pip install -r requirements/test.txt -r requirements/comunicado.txt
+      - name: Preparar edição
+        run: |
+          sed -i -E '/^marca:/c marca: "DIREITA NA PAUTA"' config/estado.yaml
+          sed -i -E '/^marca_falada:/c marca_falada: "Direita na Pauta"' config/estado.yaml
+          sed -i -E '/^handle:/c handle: direitanapauta' config/estado.yaml
+          cat > roteiro-noticias.yaml <<'ROTEIRO'
+          tipo: aviso
+          apresenta: bia
+          titulo: DIREITA NA PAUTA
+          etiquetas:
+          - POLÍTICA
+          - 29 NOV
+          selo: NOTÍCIAS
+          trilha: true
+          falas:
+          - cena: abertura
+            quem: bia
+            fala: Direita na Pauta, edição de vinte e nove de novembro. Eu sou Bia. Hoje, cinco notícias da direita brasileira, com os comentários do Bira.
+          - cena: cartaz
+            quem: bia
+            rotulo: BIA • NOTÍCIA
+            nome: Valdemar anuncia conversa com Lula
+            onde: Jovem Pan • Gazeta do Povo
+            fala: O presidente do PL diz que vai tratar dos condenados pelo oito de janeiro em reunião prevista para primeiro de dezembro. O PT rejeita negociar anistia ou indulto.
+          - cena: cartaz
+            quem: bira
+            rotulo: BIRA • OPINIÃO
+            nome: Valdemar anuncia conversa com Lula
+            onde: Comentário de direita
+            fala: 'Minha leitura: o PL faz bem em levar a pauta ao diálogo. Mas precisa explicar publicamente o alcance da proposta e os critérios que defende.'
+          - cena: cartaz
+            quem: bia
+            rotulo: BIA • NOTÍCIA
+            nome: Michelle ganha peso no Senado
+            onde: Gazeta do Povo • Agência Senado
+            fala: A Gazeta aponta que o apoio de Michelle Bolsonaro pode influenciar a escolha de quem enfrentará Davi Alcolumbre. O PL terá 29 das 81 cadeiras.
+          - cena: cartaz
+            quem: bira
+            rotulo: BIRA • OPINIÃO
+            nome: Michelle ganha peso no Senado
+            onde: Comentário de direita
+            fala: Ter a maior bancada dá força à oposição. Para comandar o Senado, porém, o PL precisa construir maioria em torno de compromissos claros.
+          - cena: cartaz
+            quem: bia
+            rotulo: BIA • NOTÍCIA
+            nome: PL avalia disputa com Hugo Motta
+            onde: Gazeta do Povo • Times Brasil
+            fala: O PL enfrenta resistências para lançar candidatura própria à presidência da Câmara. Nikolas Ferreira se opõe a um acordo pela reeleição de Hugo Motta.
+          - cena: cartaz
+            quem: bira
+            rotulo: BIRA • OPINIÃO
+            nome: PL avalia disputa com Hugo Motta
+            onde: Comentário de direita
+            fala: Uma candidatura própria pode dar voz à direita. Ela ganha força se vier com uma agenda para a Câmara e apoio real de outras bancadas.
+          - cena: cartaz
+            quem: bia
+            rotulo: BIA • NOTÍCIA
+            nome: Quem lidera a direita no Congresso?
+            onde: UOL • Coluna de Letícia Casado
+            fala: Parlamentares ouvidos pelo UOL dizem que a ausência de Flávio e Eduardo Bolsonaro abriu espaço para uma reorganização da direita no Congresso.
+          - cena: cartaz
+            quem: bira
+            rotulo: BIRA • OPINIÃO
+            nome: Quem lidera a direita no Congresso?
+            onde: Comentário de direita
+            fala: Vejo aí uma oportunidade de renovar lideranças. Uma oposição sólida precisa de parlamentares capazes de negociar e sustentar uma agenda para além de um sobrenome.
+          - cena: cartaz
+            quem: bia
+            rotulo: BIA • NOTÍCIA
+            nome: Bolsonaro segue na UTI sem previsão de alta
+            onde: Gazeta do Povo • Boletim do DF Star citado pela imprensa
+            fala: Segundo o boletim do Hospital DF Star citado pela Gazeta, Jair Bolsonaro passou a receber dieta cremosa por via oral. Ele segue na UTI.
+          - cena: cartaz
+            quem: bira
+            rotulo: BIRA • OPINIÃO
+            nome: Bolsonaro segue na UTI sem previsão de alta
+            onde: Comentário de direita
+            fala: É uma notícia que preocupa muitos eleitores da direita. O estado de saúde deve ser acompanhado pelos boletins médicos.
+          - cena: cta
+            quem: bia
+            chamada: DIREITA NA PAUTA
+            sub: Notícias com Bia • Comentários com Bira
+            fala: Esse foi o Direita na Pauta. Obrigada pela companhia e até a próxima.
+          legenda: Direita na Pauta. Notícias e comentários. {arroba}
+          ROTEIRO
+          python hyperframes/comunicado_dupla.py roteiro-noticias.yaml --so-validar
+      - name: Renderizar com Bia, Bira e Kokoro
+        run: |
+          python hyperframes/comunicado_dupla.py roteiro-noticias.yaml --qualidade standard --out output/direita-na-pauta-bia-e-bira-29-11-2026.mp4
+          ffprobe -v error -show_entries stream=codec_name,width,height:format=duration,size -of json output/direita-na-pauta-bia-e-bira-29-11-2026.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: direita-na-pauta-bia-e-bira-29-11-2026
+          path: output/direita-na-pauta-bia-e-bira-29-11-2026.mp4
+          if-no-files-found: error
+          retention-days: 7
