@@ -30,3 +30,22 @@ class EditorialTests(unittest.TestCase):
         ids=[m["gancho"] for m in result["metadados_editoriais"]]
         self.assertEqual(len(ids),len(set(ids)))
         self.assertEqual(sum(f["quem"]=="bira" for f in result["falas"]),5)
+
+    def test_fonte_sem_repeticao(self):
+        for suffix in (" - Diário do Poder", " – Diário do Poder", " | Diário do Poder", " — Diário do Poder", " | Diário do Poder. Fonte: Diário do Poder."):
+            with self.subTest(suffix=suffix):
+                title="Carlos rejeita diálogo do PL com Lula"
+                story=dict(self.story,titulo=title+suffix,fonte="Diário do Poder",resumo=title+suffix)
+                script=build({"coleta":self.now.isoformat(),"noticias":[story]})
+                first=script["falas"][0]
+                self.assertEqual(first["nome"],title)
+                self.assertEqual(first["fonte"],"Diário do Poder")
+                self.assertEqual(first["fala"].casefold().count("diário do poder"),1)
+                self.assertEqual(first["legenda"],first["fala"])
+                self.assertEqual(first["fala"].count(title),1)
+                self.assertEqual(script["falas"][1]["nome"],title)
+    def test_mencao_factual_da_fonte_preservada(self):
+        story=dict(self.story,titulo="Diário do Poder entrevista senador",fonte="Diário do Poder",resumo="O senador comentou a proposta.")
+        first=build({"coleta":self.now.isoformat(),"noticias":[story]})["falas"][0]
+        self.assertEqual(first["fala"].count("Diário do Poder"),1)
+        self.assertIn("entrevista senador",first["fala"])

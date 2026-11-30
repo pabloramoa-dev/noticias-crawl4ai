@@ -29,6 +29,32 @@ def clean(text):
     return re.sub(r"\s*(?:Leia (?:mais|na Gazeta do Povo)|Clique aqui)[.!]?$", "", text, flags=re.I).strip()
 
 
+def clean_source(text, source):
+    """Remove assinatura editorial anexada, nunca menções que sejam parte do fato."""
+    text = clean(text)
+    name = re.escape(source.strip())
+    if not name:
+        return text
+    suffix = re.compile(
+        rf"(?:\s+[-–—|·•]\s*|\s*[|·•]\s*|\s+Fonte\s*:\s*|\s*[.!?]\s*Fonte\s*:\s*){name}\s*[.!?]?\s*$",
+        re.I,
+    )
+    while True:
+        updated = suffix.sub("", text).strip()
+        if updated == text:
+            break
+        text = updated
+    return re.sub(rf"^\s*Fonte\s*:\s*{name}\s*[.!?–—|:]\s*", "", text, flags=re.I).strip()
+
+
+def mentions_source(text, source):
+    return bool(source.strip() and re.search(rf"(?<!\w){re.escape(source.strip())}(?!\w)", text, re.I))
+
+
+def fact_key(text):
+    return " ".join(re.findall(r"\w+", text.casefold()))
+
+
 HOOKS = json.loads(Path(__file__).with_name("ganchos.json").read_text(encoding="utf-8"))
 CTA = (
     "Siga o Direita na Pauta para acompanhar as próximas notícias.",
@@ -72,22 +98,20 @@ def build(report):
     from datetime import timedelta
     history = [h for h in history if datetime.fromisoformat(h['data']) >= date-timedelta(days=7)]
     for index, story in enumerate(stories, 1):
-        title = clean(story["titulo"])
-        source = story["fonte"]
-        summary = clean(story["resumo"]).rstrip(".!? ")
+        source = clean(story["fonte"])
+        title = clean_source(story["titulo"], source)
+        summary = clean_source(story["resumo"], source).rstrip(".!? ")
         summary = re.sub(r"\b8 de janeiro\b", "oito de janeiro", summary, flags=re.I)
         hook = choose_hook(story, used, seed, {h['id'] for h in history})
         used.add(hook["id"])
         factual = trim(summary+".", 32)
-        if not factual or factual.rstrip(".").casefold() == title.rstrip(".").casefold():
+        if not factual or fact_key(factual) == fact_key(title):
             factual = ""
         headline = title.rstrip(".!? ") + "."
-        intro = headline + " Fonte: " + source + "."
-        if factual and factual.casefold() != headline.casefold():
-            intro += " " + factual
-        if hook["frase"]:
-            # O fato sempre vem antes de qualquer transição.
-            intro = headline + " " + hook["frase"] + " Fonte: " + source + "." + (" " + factual if factual else "")
+        # Nome da fonte entra uma única vez, salvo menções que façam parte do próprio fato.
+        # A ficha visual continua trazendo a fonte em campo próprio.
+        attribution = "" if mentions_source(headline + " " + factual, source) else "Fonte: " + source + "."
+        intro = " ".join(part for part in (headline, hook["frase"], factual, attribution) if part)
         comment = next((comment for term, comment in COMMENTS if re.search(term, title+" "+summary, re.I)), FALLBACK)
         lines.extend([
             dict(cena="abertura" if index==1 else "cartaz", quem="bia", rotulo=f"{index}/{len(stories)} • NOTÍCIA", nome=title, fonte=source, detalhe=hook["frase"], fala=intro, legenda=intro),
