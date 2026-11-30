@@ -64,7 +64,7 @@ jobs:
 
   instagram:
     needs: render
-    if: ${{ !cancelled() && ((github.event_name == 'schedule' && vars.IG_PUBLICATION_ENABLED == 'true' && needs.render.result == 'success') || (github.event_name == 'workflow_dispatch' && inputs.validar_instagram)) }}
+    if: ${{ !cancelled() && ((github.event_name == 'schedule' && needs.render.result == 'success') || (github.event_name == 'workflow_dispatch' && inputs.validar_instagram)) }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     permissions:
@@ -73,9 +73,45 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       EXPECTED_IG_USERNAME: direitanapauta
-      IG_PUBLICATION_ENABLED: ${{ vars.IG_PUBLICATION_ENABLED }}
-      IG_CONNECTED_AT: ${{ vars.IG_CONNECTED_AT }}
+      IG_PUBLICAR_APOS_UTC: ${{ vars.IG_PUBLICAR_APOS_UTC }}
     steps:
+      - name: Trava de publicação (IG_PUBLICAR_APOS_UTC)
+        id: trava
+        run: |
+          python3 - <<'PY'
+          import os, re, subprocess
+          from datetime import datetime, timezone
+          from zoneinfo import ZoneInfo
+
+          def resultado(liberado, motivo):
+              print(motivo)
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as saida:
+                  saida.write("liberado=" + ("true" if liberado else "false") + "\n")
+              raise SystemExit(0)
+
+          bruto = os.environ.get("IG_PUBLICAR_APOS_UTC", "").strip()
+          if not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", bruto):
+              resultado(False, "Publicação bloqueada: IG_PUBLICAR_APOS_UTC ausente ou inválida.")
+          try:
+              liberacao = datetime.strptime(bruto, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+          except ValueError:
+              resultado(False, "Publicação bloqueada: IG_PUBLICAR_APOS_UTC inválida.")
+          fuso = ZoneInfo("America/Sao_Paulo")
+          print("Liberação em Brasília: " + liberacao.astimezone(fuso).strftime("%d/%m/%Y %H:%M:%S"))
+          if os.environ.get("GITHUB_EVENT_NAME") != "schedule":
+              resultado(False, "Publicação bloqueada: execução manual ou fora do agendamento nunca publica.")
+          agora = datetime.now(timezone.utc)
+          if agora < liberacao:
+              resultado(False, "Publicação bloqueada: a pausa de 96 horas ainda não terminou.")
+          criada = subprocess.check_output([
+              "gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}",
+              "--jq", ".created_at"
+          ], text=True).strip()
+          criada = datetime.fromisoformat(criada.replace("Z", "+00:00"))
+          if criada < liberacao:
+              resultado(False, "Publicação bloqueada: edição criada durante a pausa (vale também para reexecuções).")
+          resultado(True, "Trava liberada: edição agendada criada após a pausa.")
+          PY
       - uses: actions/checkout@v4
         with:
           repository: pabloramoa-dev/previsao-modelo
@@ -92,6 +128,7 @@ jobs:
           IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
           META_GRAPH_VERSION: ${{ vars.META_GRAPH_VERSION }}
           HORARIO: ${{ github.event.schedule }}
+          TRAVA_LIBERADA: ${{ steps.trava.outputs.liberado }}
         run: |
           python - <<'PY'
           import os, subprocess
@@ -112,18 +149,8 @@ jobs:
                   "--jq", ".created_at"
               ], text=True).strip()
               inicio = datetime.fromisoformat(inicio).astimezone(fuso)
-              if os.environ.get("IG_PUBLICATION_ENABLED", "").lower() != "true":
-                  print("Publicação desativada: habilitação explícita necessária.")
-                  raise SystemExit(0)
-              try:
-                  connected = datetime.fromisoformat(os.environ.get("IG_CONNECTED_AT", "").replace("Z", "+00:00"))
-                  if connected.tzinfo is None:
-                      raise ValueError("timezone required")
-              except ValueError:
-                  print("Publicação bloqueada: IG_CONNECTED_AT ausente ou inválido.")
-                  raise SystemExit(0)
-              if datetime.now(timezone.utc) < connected + timedelta(days=4):
-                  print("Publicação bloqueada: pausa inicial de 96 horas.")
+              if os.environ.get("TRAVA_LIBERADA") != "true":
+                  print("Publicação bloqueada pela trava IG_PUBLICAR_APOS_UTC.")
                   raise SystemExit(0)
               hora = {"0 6 * * *": 6, "0 17 * * *": 17}[os.environ["HORARIO"]]
               alvo = inicio.replace(hour=hora, minute=0, second=0, microsecond=0)
@@ -145,12 +172,12 @@ jobs:
               raise SystemExit("Secrets ausentes ou credenciais sem acesso ao @direitanapauta.") from None
           PY
       - uses: actions/download-artifact@v4
-        if: steps.destino.outputs.publicar == 'true'
+        if: steps.trava.outputs.liberado == 'true' && steps.destino.outputs.publicar == 'true'
         with:
           name: direita-na-pauta
           path: edicao
       - name: Disponibilizar MP4 para a Meta
-        if: steps.destino.outputs.publicar == 'true'
+        if: steps.trava.outputs.liberado == 'true' && steps.destino.outputs.publicar == 'true'
         id: media
         run: |
           test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .visibility)" = public
@@ -159,7 +186,7 @@ jobs:
           printf 'url=https://github.com/%s/releases/download/%s/direita-na-pauta.mp4\n' "$GITHUB_REPOSITORY" "$tag" >> "$GITHUB_OUTPUT"
           printf 'cover=https://github.com/%s/releases/download/%s/capa-edicao.jpg\n' "$GITHUB_REPOSITORY" "$tag" >> "$GITHUB_OUTPUT"
       - name: Publicar Reel
-        if: steps.destino.outputs.publicar == 'true'
+        if: steps.trava.outputs.liberado == 'true' && steps.destino.outputs.publicar == 'true'
         env:
           IG_USER_ID: ${{ secrets.IG_USER_ID }}
           IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
