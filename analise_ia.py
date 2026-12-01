@@ -11,10 +11,12 @@ MODELS = {"gemini": "gemini-3.8-flash", "groq": "openai/gpt-oss-120b"}
 MAX_CALLS = 20
 _calls = 0
 _unavailable = set()
-# Cotas gratuitas: Groq (gpt-oss-120b) 30 RPM / 8K TPM / 1K RPD; Gemini Flash gratuito
-# tem RPM baixo. O espaçamento evita 429 e mantém o uso dentro do plano sem custo.
-LIMITS = {"gemini": {"intervalo": 7.0, "tpm": 200000, "saida": 8192},
-          "groq": {"intervalo": 2.5, "tpm": 7000, "saida": 1800}}
+# Cotas gratuitas conferidas em 01/12/2026: Gemini 3.8 Flash 5 RPM / 250K TPM / 20 RPD
+# (dia do Pacífico); Groq gpt-oss-120b 30 RPM / 8K TPM / 1K RPD. Espaçamento e teto por
+# edição mantêm duas edições diárias e uma extraordinária dentro do plano sem custo.
+LIMITS = {"gemini": {"intervalo": 13.0, "tpm": 200000, "saida": 8192, "max": 6},
+          "groq": {"intervalo": 2.5, "tpm": 7000, "saida": 1800, "max": 14}}
+_used = {p: 0 for p in LIMITS}
 _last = {}
 _window = {p: [] for p in LIMITS}
 RUBRIC = {"pertinencia": 30, "fundamentacao": 25, "novidade": 20,
@@ -46,9 +48,10 @@ def _pace(provider, tokens):
 
 def ask(provider, instruction, data):
     global _calls
-    if provider not in providers() or _calls >= MAX_CALLS:
+    if provider not in providers() or _calls >= MAX_CALLS or _used[provider] >= LIMITS[provider]["max"]:
         return None
     _calls += 1
+    _used[provider] += 1
     key = os.environ[provider.upper() + "_API_KEY"]
     model = MODELS[provider]
     payload = json.dumps(data, ensure_ascii=False)
