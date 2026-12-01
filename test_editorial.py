@@ -90,3 +90,30 @@ class EditorialTests(unittest.TestCase):
         with patch.dict("os.environ",{},clear=True), patch("analise_ia.urllib.request.urlopen") as network:
             self.assertIsNone(elaborate(self.story,self.story["titulo"]))
             network.assert_not_called()
+
+    def test_ia_cota_gratuita_429_e_resposta_invalida(self):
+        import io, json, urllib.error
+        from unittest.mock import patch
+        import analise_ia
+        env={"GROQ_API_KEY":"k","GROQ_FREE_TIER_CONFIRMED":"true"}
+        ok=io.BytesIO(json.dumps({"choices":[{"message":{"content":'{"aprovado":true}'}}]}).encode())
+        limited=urllib.error.HTTPError("u",429,"limite",{"retry-after":"1"},io.BytesIO(b"{}"))
+        bad=io.BytesIO(json.dumps({"choices":[{"message":{"content":"sem json"}}]}).encode())
+        with patch.dict("os.environ",env,clear=True), patch.object(analise_ia,"_unavailable",set()), \
+             patch.object(analise_ia,"_calls",0), patch("analise_ia.time.sleep"), \
+             patch("analise_ia.urllib.request.urlopen",side_effect=[limited,ok,bad]) as net:
+            self.assertEqual(analise_ia.ask("groq","x",{}),{"aprovado":True})
+            self.assertIsNone(analise_ia.ask("groq","x",{}))
+            self.assertIn("groq",analise_ia.providers())
+            self.assertEqual(net.call_count,3)
+            body=json.loads(net.call_args_list[0].args[0].data)
+            self.assertLessEqual(body["max_completion_tokens"],analise_ia.LIMITS["groq"]["saida"])
+
+    def test_ia_dossie_cabe_na_cota_groq(self):
+        from analise_ia import dossier, LIMITS
+        longo="Texto factual da reportagem. "*400
+        extra=[dict(link=f"https://example.org/x{i}",fonte="F",titulo="t"*400,resumo="r"*900,contexto_artigo=longo) for i in range(2)]
+        story=dict(self.story,contexto_artigo=longo,fontes_oficiais_relacionadas=extra,fontes_alternativas=extra[::-1])
+        import json
+        tamanho=len(json.dumps(dossier(story,self.story["titulo"]),ensure_ascii=False))
+        self.assertLess(tamanho//3+LIMITS["groq"]["saida"]+1500,8000)
