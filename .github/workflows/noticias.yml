@@ -10,7 +10,7 @@ on:
     branches: [main]
     paths: [coleta.py, roteiro.py, fontes.json, ganchos.json, test_editorial.py, .github/workflows/noticias.yml, .github/workflows/render-noticias.yml]
   schedule:
-    - cron: '0 6 * * *'
+    - cron: '0 7 * * *'
       timezone: 'America/Sao_Paulo'
     - cron: '0 17 * * *'
       timezone: 'America/Sao_Paulo'
@@ -64,53 +64,68 @@ jobs:
 
   instagram:
     needs: render
-    if: ${{ !cancelled() && ((github.event_name == 'schedule' && needs.render.result == 'success') || (github.event_name == 'workflow_dispatch' && inputs.validar_instagram)) }}
+    if: ${{ !cancelled() && ((needs.render.result == 'success' && (github.event_name == 'schedule' || (github.event_name == 'push' && github.event.head_commit.message == 'Lançar Direita na Pauta em 01/12/2026 e programar 8h/18h'))) || (github.event_name == 'workflow_dispatch' && inputs.validar_instagram)) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 95
     permissions:
       contents: write
       actions: read
     env:
       GH_TOKEN: ${{ github.token }}
       EXPECTED_IG_USERNAME: direitanapauta
-      IG_PUBLICAR_APOS_UTC: ${{ vars.IG_PUBLICAR_APOS_UTC }}
+      HORARIO: ${{ github.event.schedule }}
+      MENSAGEM_COMMIT: ${{ github.event.head_commit.message }}
     steps:
-      - name: Trava de publicação (IG_PUBLICAR_APOS_UTC)
+      - name: Trava de lançamento e calendário de publicação
         id: trava
         run: |
           python3 - <<'PY'
-          import os, re, subprocess
-          from datetime import datetime, timezone
+          import os, subprocess, time
+          from datetime import datetime, date, timezone
           from zoneinfo import ZoneInfo
 
-          def resultado(liberado, motivo):
+          def resultado(liberado, motivo, edicao="", alvo=""):
               print(motivo)
               with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as saida:
                   saida.write("liberado=" + ("true" if liberado else "false") + "\n")
+                  saida.write("edicao=" + edicao + "\n")
+                  saida.write("alvo=" + alvo + "\n")
               raise SystemExit(0)
 
-          bruto = os.environ.get("IG_PUBLICAR_APOS_UTC", "").strip()
-          if not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", bruto):
-              resultado(False, "Publicação bloqueada: IG_PUBLICAR_APOS_UTC ausente ou inválida.")
-          try:
-              liberacao = datetime.strptime(bruto, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-          except ValueError:
-              resultado(False, "Publicação bloqueada: IG_PUBLICAR_APOS_UTC inválida.")
           fuso = ZoneInfo("America/Sao_Paulo")
-          print("Liberação em Brasília: " + liberacao.astimezone(fuso).strftime("%d/%m/%Y %H:%M:%S"))
-          if os.environ.get("GITHUB_EVENT_NAME") != "schedule":
-              resultado(False, "Publicação bloqueada: execução manual ou fora do agendamento nunca publica.")
-          agora = datetime.now(timezone.utc)
-          if agora < liberacao:
-              resultado(False, "Publicação bloqueada: a pausa de 96 horas ainda não terminou.")
+          evento = os.environ.get("GITHUB_EVENT_NAME")
+          if evento not in ("schedule", "push"):
+              resultado(False, "Execução manual apenas para validação.")
           criada = subprocess.check_output([
               "gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}",
               "--jq", ".created_at"
           ], text=True).strip()
-          criada = datetime.fromisoformat(criada.replace("Z", "+00:00"))
-          if criada < liberacao:
-              resultado(False, "Publicação bloqueada: edição criada durante a pausa (vale também para reexecuções).")
-          resultado(True, "Trava liberada: edição agendada criada após a pausa.")
+          inicio = datetime.fromisoformat(criada.replace("Z", "+00:00")).astimezone(fuso)
+          dia = inicio.date()
+          agora = datetime.now(fuso)
+          if evento == "push":
+              if os.environ.get("MENSAGEM_COMMIT") != "Lançar Direita na Pauta em 01/12/2026 e programar 8h/18h" or dia != date(2026, 12, 1):
+                  resultado(False, "Push sem autorização específica de lançamento.")
+              if agora.date() != dia or not 0 <= (agora - inicio).total_seconds() < 3 * 3600:
+                  resultado(False, "Lançamento fora da janela autorizada.")
+              resultado(True, "Lançamento autorizado em 01/12/2026.", "lançamento", inicio.isoformat())
+          if dia < date(2026, 12, 2):
+              resultado(False, "Rotina regular inicia em 02/12/2026.")
+          hora = {"0 7 * * *": 8, "0 17 * * *": 18}.get(os.environ.get("HORARIO"))
+          if hora is None:
+              resultado(False, "Agendamento não reconhecido.")
+          if hora == 18 and dia < date(2026, 12, 4):
+              resultado(False, "02 e 03/12: somente a edição das 8h.")
+          alvo = inicio.replace(hour=hora, minute=0, second=0, microsecond=0)
+          espera = (alvo - agora).total_seconds()
+          if espera > 3600 or espera < -5400:
+              resultado(False, "Edição fora da janela de publicação.")
+          if espera > 0:
+              time.sleep(espera)
+          agora = datetime.now(fuso)
+          if agora.date() != dia or not 0 <= (agora - alvo).total_seconds() < 5400:
+              resultado(False, "Edição fora da janela de publicação.")
+          resultado(True, "Horário de publicação liberado.", f"edição das {hora}h", alvo.isoformat())
           PY
       - uses: actions/checkout@v4
         with:
@@ -127,7 +142,8 @@ jobs:
           IG_USER_ID: ${{ secrets.IG_USER_ID }}
           IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
           META_GRAPH_VERSION: ${{ vars.META_GRAPH_VERSION }}
-          HORARIO: ${{ github.event.schedule }}
+          EDICAO: ${{ steps.trava.outputs.edicao }}
+          ALVO: ${{ steps.trava.outputs.alvo }}
           TRAVA_LIBERADA: ${{ steps.trava.outputs.liberado }}
         run: |
           python - <<'PY'
@@ -141,23 +157,12 @@ jobs:
           try:
               verify_destination()
               print("Conta verificada: @direitanapauta")
-              if not os.environ["HORARIO"]:
+              if os.environ["TRAVA_LIBERADA"] != "true":
+                  print("Validação concluída; publicação não autorizada pelo calendário.")
                   raise SystemExit(0)
-              fuso = ZoneInfo("America/Sao_Paulo")
-              inicio = subprocess.check_output([
-                  "gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}",
-                  "--jq", ".created_at"
-              ], text=True).strip()
-              inicio = datetime.fromisoformat(inicio).astimezone(fuso)
-              if os.environ.get("TRAVA_LIBERADA") != "true":
-                  print("Publicação bloqueada pela trava IG_PUBLICAR_APOS_UTC.")
-                  raise SystemExit(0)
-              hora = {"0 6 * * *": 6, "0 17 * * *": 17}[os.environ["HORARIO"]]
-              alvo = inicio.replace(hour=hora, minute=0, second=0, microsecond=0)
-              atraso = (datetime.now(fuso) - alvo).total_seconds()
-              if not 0 <= atraso < 3 * 3600:
-                  raise SystemExit("Edição fora da janela de publicação de três horas.")
-              legenda = f"Direita na Pauta | {alvo:%d/%m/%Y} | edição das {hora}h\n\nNotícias e comentários da edição. @direitanapauta"
+              alvo = datetime.fromisoformat(os.environ["ALVO"])
+              edicao = os.environ["EDICAO"]
+              legenda = f"Direita na Pauta | {alvo:%d/%m/%Y} | {edicao}\n\nNotícias e comentários da edição. @direitanapauta"
               if already_published_caption(legenda):
                   print("Esta edição já está publicada.")
                   raise SystemExit(0)
