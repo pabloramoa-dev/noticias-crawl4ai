@@ -9,19 +9,57 @@ from zoneinfo import ZoneInfo
 
 import yaml
 
-COMMENTS = (
-    (r"anistia|indulto|oito de janeiro|8 de janeiro", "Na minha leitura, a oposição deve explicar quem seria alcançado pela proposta e cobrar transparência na negociação."),
-    (r"emenda|orçamento|imposto|tribut|gasto", "De uma perspectiva fiscal conservadora, vale cobrar o custo da medida, de onde virá o dinheiro e como o Congresso vai fiscalizar a execução."),
-    (r"câmara|senado|congresso|bancada|motta|alcolumbre", "Para a direita, a capacidade de reunir votos importa. Minha cobrança é que os acordos venham acompanhados de compromissos públicos."),
-    (r"stf|supremo|justiça|ministro", "Na minha leitura, esse tema exige respeito à separação de Poderes, decisões bem fundamentadas e critérios claros, aplicados da mesma forma a todos."),
-    (r"uti|hospital|saúde|alta médica|internação", "Aqui, mesmo com o interesse dos eleitores de direita, minha referência é o boletim médico. A recuperação deve ser acompanhada sem especulação."),
-    (r"segurança|polícia|crime|violência", "Na minha leitura, segurança pública exige proteção à população, respeito à lei e avaliação de resultados. O anúncio precisa vir acompanhado de indicadores verificáveis."),
-    (r"educação|escola|universidade", "Na minha leitura, a prioridade deve ser a aprendizagem e a aplicação transparente dos recursos. É importante conhecer os critérios, os resultados esperados e a forma de avaliação."),
-    (r"juros|inflação|economia|pib|dólar", "Minha análise econômica enfatiza estabilidade de preços, responsabilidade fiscal e previsibilidade. Vale acompanhar os dados oficiais e os efeitos concretos sobre famílias e empresas."),
-    (r"energia|transporte|saneamento|habitação", "Na minha leitura, é preciso avaliar o custo, a qualidade do serviço e a execução da política. Resultados e contratos devem ser transparentes."),
-    (r"eleiç|candid|alianç|partido", "Para o eleitor de direita, vale observar os compromissos assumidos e cobrar que as lideranças expliquem como pretendem colocá-los em prática."),
-)
-FALLBACK = "Na minha leitura, o ponto central é saber quem será afetado, quais são os custos e quais mecanismos de fiscalização existem. A análise depende desses dados."
+# O contexto é extraído da notícia, nunca de um banco de opiniões genéricas.
+SENSITIVE = re.compile(r"\b(?:morreu|morre|morte|falec\w*|velório|sepultamento|luto)\b", re.I)
+STOP_CONTEXT = set("para pela pelo pelos pelas sobre como mais entre após antes este esta isso esse essa foram será sido estão que uma das dos com por sua seu seus suas nos nas aos ao não também disse segundo nesta neste".split())
+NOISE = re.compile(r"leia também|clique aqui|assine|newsletter|publicidade|todos os direitos|compartilhe|siga nas redes|veja também|receba notícias", re.I)
+
+def context_tokens(text):
+    return set(re.findall(r"[^\W_]{3,}", text.casefold())) - STOP_CONTEXT
+
+def context_sentences(text):
+    for sentence in re.split(r"(?<=[.!?])\s+", clean(text)):
+        sentence = sentence.strip()
+        if not 8 <= len(sentence.split()) <= 35 or not sentence.endswith((".", "!", "?")):
+            continue
+        if NOISE.search(sentence) or re.search(r'[“”"]', sentence) or sentence.endswith("?"):
+            continue
+        if re.match(r"(?i)^(?:ele|ela|eles|elas|isso|isto|essa|esse|o mesmo|a mesma)\b", sentence):
+            continue
+        yield sentence
+
+def distinct_fact(sentence, narrated):
+    words, prior = context_tokens(sentence), context_tokens(narrated)
+    return len(words - prior) >= 4 and len(words & prior) / max(1, len(words)) < .65
+
+def contextual_comment(story, title, summary, narrated):
+    """Select a new, attributable detail; no inferred consequences or invented facts."""
+    anchor = context_tokens(title + " " + summary)
+    candidates = []
+    sources = [(story, "artigo principal")]
+    # A similar headline is not proof of corroboration. Only use a related
+    # institutional article with strong lexical anchoring; attribution remains explicit.
+    for entry in story.get("fontes_oficiais_relacionadas", []):
+        other = context_tokens(entry.get("titulo", ""))
+        head = context_tokens(title)
+        if len(head & other) >= 3 and len(head & other) / max(1, min(len(head), len(other))) >= .60:
+            sources.append((entry, "fonte institucional relacionada"))
+    for entry, kind in sources:
+        source = clean(entry.get("fonte", story["fonte"]))
+        for sentence in context_sentences(entry.get("contexto_artigo", "") + " " + entry.get("resumo", "")):
+            sentence = clean_source(sentence, source)
+            words = context_tokens(sentence)
+            if not distinct_fact(sentence, narrated) or len(words & anchor) < 2:
+                continue
+            if SENSITIVE.search(title) and not re.search(r"mandato|presid|minist|carreira|trajetória|homenage|luto|velório|cerimônia|família|parlament|congresso|senado|câmara|deputad", sentence, re.I):
+                continue
+            score = 2 * len(words & anchor) + min(8, len(words - context_tokens(narrated)))
+            score += 3 * bool(re.search(r"\d|mandato|prazo|vigência|decisão|votação|luto|presid|minist", sentence, re.I))
+            candidates.append((score, sentence, source, entry.get("link", story["link"]), kind))
+    if not candidates:
+        return None
+    _, sentence, source, link, kind = max(candidates, key=lambda x: x[0])
+    return dict(fala=f"Mais contexto, de {source}: {sentence}", fonte=source, link=link, tipo=kind, evidencia=sentence)
 
 
 def clean(text):
@@ -111,13 +149,19 @@ def build(report):
         # Nome da fonte entra uma única vez, salvo menções que façam parte do próprio fato.
         # A ficha visual continua trazendo a fonte em campo próprio.
         attribution = "" if mentions_source(headline + " " + factual, source) else "Fonte: " + source + "."
-        intro = " ".join(part for part in (headline, hook["frase"], factual, attribution) if part)
-        comment = next((comment for term, comment in COMMENTS if re.search(term, title+" "+summary, re.I)), FALLBACK)
-        lines.extend([
-            dict(cena="abertura" if index==1 else "cartaz", quem="bia", rotulo=f"{index}/{len(stories)} • NOTÍCIA", nome=title, fonte=source, detalhe=hook["frase"], fala=intro, legenda=intro),
-            dict(cena="cartaz", quem="bira", rotulo=f"{index}/{len(stories)} • OPINIÃO", nome=title, fonte="Análise conservadora", fala=comment, legenda=comment),
-        ])
-        metadata.append(dict(numero=index,gancho=hook["id"],frase=hook["frase"],titulo=title,fonte=source,link=story["link"]))
+        hook_phrase = "" if SENSITIVE.search(title) else hook["frase"]
+        intro = " ".join(part for part in (headline, hook_phrase, factual, attribution) if part)
+        comment = contextual_comment(story, title, summary, intro)
+        # Se o artigo não traz contexto novo, separar o resumo factual da manchete.
+        # Se nem isso for possível, omitir a fala em vez de fabricar análise.
+        if comment is None and factual and len(context_tokens(factual) - context_tokens(headline)) >= 3:
+            intro = " ".join(part for part in (headline, hook_phrase, attribution) if part)
+            comment = dict(fala=f"Mais detalhes, de {source}: {factual}", fonte=source,
+                           link=story["link"], tipo="resumo factual", evidencia=factual)
+        lines.append(dict(cena="abertura" if index==1 else "cartaz", quem="bia", rotulo=f"{index}/{len(stories)} • NOTÍCIA", nome=title, fonte=source, detalhe=hook_phrase or "Informação", fala=intro, legenda=intro))
+        if comment:
+            lines.append(dict(cena="cartaz", quem="bira", rotulo=f"{index}/{len(stories)} • CONTEXTO", nome=title, fonte=comment["fonte"], fala=comment["fala"], legenda=comment["fala"]))
+        metadata.append(dict(numero=index,gancho=hook["id"],frase=hook_phrase,titulo=title,fonte=source,link=story["link"],contexto_bira=comment, motivo_sem_contexto=None if comment else "sem informação adicional verificável"))
     if report.get("registrar_ganchos"):
         history_file.parent.mkdir(exist_ok=True)
         history_file.write_text(json.dumps(history + [{"id":m["gancho"], "data":date.isoformat()} for m in metadata], ensure_ascii=False, indent=2), encoding="utf-8")

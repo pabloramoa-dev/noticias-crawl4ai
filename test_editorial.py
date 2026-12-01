@@ -43,9 +43,26 @@ class EditorialTests(unittest.TestCase):
                 self.assertEqual(first["fala"].casefold().count("diário do poder"),1)
                 self.assertEqual(first["legenda"],first["fala"])
                 self.assertEqual(first["fala"].count(title),1)
-                self.assertEqual(script["falas"][1]["nome"],title)
+                self.assertFalse(any(f["quem"] == "bira" for f in script["falas"]))
     def test_mencao_factual_da_fonte_preservada(self):
         story=dict(self.story,titulo="Diário do Poder entrevista senador",fonte="Diário do Poder",resumo="O senador comentou a proposta.")
         first=build({"coleta":self.now.isoformat(),"noticias":[story]})["falas"][0]
         self.assertEqual(first["fala"].count("Diário do Poder"),1)
         self.assertIn("entrevista senador",first["fala"])
+
+    def test_luto_contexto_especifico(self):
+        story=dict(self.story,titulo="Morre Eunício Oliveira, ex-presidente do Senado",
+            resumo="O deputado faleceu em Brasília aos 74 anos.",
+            contexto_artigo="Eunício Oliveira presidiu o Senado entre 2017 e 2019 e exerceu quatro mandatos como deputado federal.")
+        script=build({"coleta":self.now.isoformat(),"noticias":[story]})
+        comment=next(f for f in script["falas"] if f["quem"]=="bira")
+        self.assertIn("quatro mandatos",comment["fala"])
+        self.assertNotIn("reunir votos",comment["fala"])
+        self.assertIn("CONTEXTO",comment["rotulo"])
+        self.assertEqual(script["metadados_editoriais"][0]["contexto_bira"]["link"],story["link"])
+
+    def test_sem_contexto_nao_inventa(self):
+        story=dict(self.story,titulo="Senado publica nota de pesar",resumo="Senado publica nota de pesar.")
+        script=build({"coleta":self.now.isoformat(),"noticias":[story]})
+        self.assertFalse(any(f["quem"]=="bira" for f in script["falas"]))
+        self.assertIsNone(script["metadados_editoriais"][0]["contexto_bira"])

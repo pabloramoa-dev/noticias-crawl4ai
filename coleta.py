@@ -124,7 +124,7 @@ def extract(soup, url, name, date_hint=None):
             if parts.scheme == "https" and host != urlsplit(url).hostname and host.endswith((".gov.br", ".jus.br", ".leg.br")):
                 references.append(canonical(link))
         return {"titulo": title, "resumo": summary.strip()[:420], "data": date.isoformat(),
-                "fonte": name, "link": url, "links_oficiais_citados": list(dict.fromkeys(references))[:5], "corpo_disponivel": len(body) >= 80}
+                "fonte": name, "link": url, "links_oficiais_citados": list(dict.fromkeys(references))[:5], "corpo_disponivel": len(body) >= 80, "contexto_artigo": body[:4200]}
 
 
 async def source(crawler, client, name, url, now):
@@ -286,7 +286,7 @@ def rank(media, official, posts, now, history=(), limit=5):
         social = min(5, len({x["autor"] for x in social_links}))
         score = impact + confidence + fresh + consequence + novelty + social
         ranked.append(dict(item, pontuacao=round(score, 2), pontuacao_detalhada=dict(impacto=impact,corroboracao=confidence,recencia=round(fresh,2),consequencias=consequence,novidade=novelty,repercussao=social),
-                           cobertura=coverage, fontes_alternativas=[{"fonte": x["fonte"],"link": x["link"],"titulo":x["titulo"]} for x in related[:6]],
+                           cobertura=coverage, fontes_alternativas=[{"fonte": x["fonte"],"link": x["link"],"titulo":x["titulo"],"resumo":x["resumo"]} for x in related[:6]],
                            fontes_oficiais_relacionadas=official_links[:3], redes_sociais=social_links[:3],
                            confirmacao="corroboracao candidata; verificar conteúdo" if coverage or official_links else "fonte única; atribuir explicitamente",
                            atualizacao=bool(previous)))
