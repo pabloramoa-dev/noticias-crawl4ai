@@ -66,3 +66,27 @@ class EditorialTests(unittest.TestCase):
         script=build({"coleta":self.now.isoformat(),"noticias":[story]})
         self.assertFalse(any(f["quem"]=="bira" for f in script["falas"]))
         self.assertIsNone(script["metadados_editoriais"][0]["contexto_bira"])
+
+    def test_ia_evidencia_e_revisao(self):
+        from unittest.mock import patch
+        from analise_ia import elaborate
+        story=dict(self.story, contexto_artigo="O projeto prevê uma transição de cinco anos para a nova tributação das empresas.")
+        draft={"fala":"Segundo CartaCapital, o projeto prevê uma transição de cinco anos para a nova tributação das empresas. Esse prazo é importante porque permite que as empresas adaptem seus processos ao novo sistema. A análise deve observar se as regras de transição reduzem a incerteza, sem presumir que isso acontecerá.","tipo":"analise","evidencias":[{"id":"1","trecho":"O projeto prevê uma transição de cinco anos para a nova tributação das empresas."}]}
+        review={"aprovado":True,"fatos_sustentados":True,"nota":{"pertinencia":30,"fundamentacao":25,"novidade":20,"profundidade":15,"clareza":10}}
+        with patch("analise_ia.providers",return_value=["gemini","groq"]), patch("analise_ia.ask",side_effect=[draft,review]) as call:
+            result=elaborate(story, self.story["titulo"])
+            self.assertEqual(result["nota"],100)
+            self.assertEqual(call.call_args_list[1].args[0],"groq")
+            self.assertEqual(result["evidencias"][0]["link"],story["link"])
+        from analise_ia import valid_draft, dossier, review_score
+        draft["evidencias"][0]["trecho"]="O projeto prevê uma transição de vinte anos para a tributação."
+        self.assertIsNone(valid_draft(draft,dossier(story,self.story["titulo"])))
+        review["fatos_sustentados"]=False
+        self.assertIsNone(review_score(review))
+
+    def test_ia_sem_chave_nao_chama_rede(self):
+        from unittest.mock import patch
+        from analise_ia import elaborate
+        with patch.dict("os.environ",{},clear=True), patch("analise_ia.urllib.request.urlopen") as network:
+            self.assertIsNone(elaborate(self.story,self.story["titulo"]))
+            network.assert_not_called()

@@ -8,6 +8,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import yaml
+from analise_ia import elaborate
 
 # O contexto é extraído da notícia, nunca de um banco de opiniões genéricas.
 SENSITIVE = re.compile(r"\b(?:morreu|morre|morte|falec\w*|velório|sepultamento|luto)\b", re.I)
@@ -151,7 +152,7 @@ def build(report):
         attribution = "" if mentions_source(headline + " " + factual, source) else "Fonte: " + source + "."
         hook_phrase = "" if SENSITIVE.search(title) else hook["frase"]
         intro = " ".join(part for part in (headline, hook_phrase, factual, attribution) if part)
-        comment = contextual_comment(story, title, summary, intro)
+        comment = elaborate(story, intro) or contextual_comment(story, title, summary, intro)
         # Se o artigo não traz contexto novo, separar o resumo factual da manchete.
         # Se nem isso for possível, omitir a fala em vez de fabricar análise.
         if comment is None and factual and len(context_tokens(factual) - context_tokens(headline)) >= 3:
@@ -160,7 +161,7 @@ def build(report):
                            link=story["link"], tipo="resumo factual", evidencia=factual)
         lines.append(dict(cena="abertura" if index==1 else "cartaz", quem="bia", rotulo=f"{index}/{len(stories)} • NOTÍCIA", nome=title, fonte=source, detalhe=hook_phrase or "Informação", fala=intro, legenda=intro))
         if comment:
-            lines.append(dict(cena="cartaz", quem="bira", rotulo=f"{index}/{len(stories)} • CONTEXTO", nome=title, fonte=comment["fonte"], fala=comment["fala"], legenda=comment["fala"]))
+            lines.append(dict(cena="cartaz", quem="bira", rotulo=f"{index}/{len(stories)} • {'ANÁLISE' if comment.get('tipo') == 'analise IA' else 'CONTEXTO'}", nome=title, fonte=comment["fonte"], fala=comment["fala"], legenda=comment["fala"]))
         metadata.append(dict(numero=index,gancho=hook["id"],frase=hook_phrase,titulo=title,fonte=source,link=story["link"],contexto_bira=comment, motivo_sem_contexto=None if comment else "sem informação adicional verificável"))
     if report.get("registrar_ganchos"):
         history_file.parent.mkdir(exist_ok=True)
