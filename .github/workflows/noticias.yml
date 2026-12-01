@@ -2,6 +2,10 @@ name: Coletar notícias e renderizar edição
 on:
   workflow_dispatch:
     inputs:
+      publicar_extraordinaria:
+        description: "Gerar notícias atualizadas e publicar edição extraordinária imediatamente"
+        type: boolean
+        default: false
       validar_instagram:
         description: "Validar credenciais do Instagram sem publicar"
         type: boolean
@@ -64,7 +68,7 @@ jobs:
 
   instagram:
     needs: render
-    if: ${{ !cancelled() && ((needs.render.result == 'success' && (github.event_name == 'schedule' || (github.event_name == 'push' && github.event.head_commit.message == 'Lançar Direita na Pauta em 01/12/2026 e programar 8h/18h'))) || (github.event_name == 'workflow_dispatch' && inputs.validar_instagram)) }}
+    if: ${{ !cancelled() && ((needs.render.result == 'success' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publicar_extraordinaria && !inputs.validar_instagram) || (github.event_name == 'push' && github.event.head_commit.message == 'Lançar Direita na Pauta em 01/12/2026 e programar 8h/18h'))) || (github.event_name == 'workflow_dispatch' && inputs.validar_instagram)) }}
     runs-on: ubuntu-latest
     timeout-minutes: 95
     permissions:
@@ -75,8 +79,10 @@ jobs:
       EXPECTED_IG_USERNAME: direitanapauta
       HORARIO: ${{ github.event.schedule }}
       MENSAGEM_COMMIT: ${{ github.event.head_commit.message }}
+      PUBLICAR_EXTRA: ${{ inputs.publicar_extraordinaria }}
+      VALIDAR_APENAS: ${{ inputs.validar_instagram }}
     steps:
-      - name: Trava de lançamento e calendário de publicação
+      - name: Autorizar publicação regular ou extraordinária
         id: trava
         run: |
           python3 - <<'PY'
@@ -94,8 +100,10 @@ jobs:
 
           fuso = ZoneInfo("America/Sao_Paulo")
           evento = os.environ.get("GITHUB_EVENT_NAME")
-          if evento not in ("schedule", "push"):
-              resultado(False, "Execução manual apenas para validação.")
+          if evento == "workflow_dispatch" and (os.environ.get("PUBLICAR_EXTRA") != "true" or os.environ.get("VALIDAR_APENAS") == "true"):
+              resultado(False, "Execução manual sem autorização de publicação.")
+          if evento not in ("schedule", "push", "workflow_dispatch"):
+              resultado(False, "Evento não autorizado.")
           criada = subprocess.check_output([
               "gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}",
               "--jq", ".created_at"
@@ -103,6 +111,8 @@ jobs:
           inicio = datetime.fromisoformat(criada.replace("Z", "+00:00")).astimezone(fuso)
           dia = inicio.date()
           agora = datetime.now(fuso)
+          if evento == "workflow_dispatch":
+              resultado(True, "Edição extraordinária autorizada manualmente, sem limite de horário.", f"edição extraordinária {inicio:%H:%M} · {os.environ['GITHUB_RUN_ID']}", inicio.isoformat())
           if evento == "push":
               if os.environ.get("MENSAGEM_COMMIT") != "Lançar Direita na Pauta em 01/12/2026 e programar 8h/18h" or dia != date(2026, 12, 1):
                   resultado(False, "Push sem autorização específica de lançamento.")
