@@ -37,6 +37,21 @@ def norm_words(s):
     """Mesmas palavras, ignorando aspas, travessões e pontuação trocados pelo modelo."""
     return " ".join(re.findall(r"\w+", unicodedata.normalize("NFKC", s).casefold()))
 
+def literal(quote, text):
+    """Trecho literal; reticências do modelo só separam partes copiadas na mesma ordem."""
+    body, position = norm_words(text), 0
+    for part in re.split(r"\s*(?:\[\s*\.\.\.\s*\]|\.\.\.|…)\s*", quote):
+        words = norm_words(part)
+        if not words:
+            continue
+        if len(words.split()) < 3:
+            return False
+        found = body.find(words, position)
+        if found < 0:
+            return False
+        position = found + len(words)
+    return position > 0
+
 def reject(reason):
     global _reason
     _reason = reason
@@ -199,9 +214,9 @@ def valid_draft(draft, data):
         quote = row["trecho"]
         if not source:
             return reject(f"evidência aponta fonte inexistente: {row.get('id')}")
-        if not 5 <= len(quote.split()) <= 40:
-            return reject("cada trecho de evidência deve ter de 5 a 40 palavras")
-        if norm_words(quote) not in norm_words(source["texto"]):
+        if not 5 <= len(quote.split()) <= 60:
+            return reject("cada trecho de evidência deve ter de 5 a 60 palavras")
+        if not literal(quote, source["texto"]):
             return reject(f"trecho não é cópia literal da fonte {source['id']}: {quote[:80]}")
         verified.append({"fonte":source["fonte"],"link":source["link"],"trecho":quote})
     if re.match(r"(?i)^\s*(?:mais contexto|mais detalhes|contexto adicional|complementando a notícia)\b", speech):
