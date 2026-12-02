@@ -153,3 +153,18 @@ class EditorialTests(unittest.TestCase):
             self.assertEqual(analise_ia.ask("gemini","x",{}),{"fala":""})
             self.assertIn("gemini-3.6-flash",net.call_args_list[-1].args[0].full_url)
             self.assertEqual(analise_ia._used["gemini"],1)
+
+    def test_ia_revisao_guiada_corrige_rascunho(self):
+        from unittest.mock import patch
+        from analise_ia import elaborate
+        story=dict(self.story, contexto_artigo="O projeto prevê uma transição de cinco anos para a nova tributação das empresas.")
+        base="O projeto prevê uma transição de cinco anos para a nova tributação das empresas. "
+        weak={"fala":base+"Isso certamente vai quebrar milhares de empresas e destruir empregos em todo o país, segundo a análise que fazemos aqui no programa de hoje com muita convicção e sem qualquer dúvida sobre o resultado final.","tipo":"analise","evidencias":[{"id":"1","trecho":"O projeto prevê uma transição de cinco anos"}]}
+        good={"fala":base+"O prazo importa porque dá às empresas tempo para adaptar sistemas. Na leitura conservadora, a transição pode reduzir incerteza, mas o efeito concreto ainda depende das regras finais que deputados e senadores vão discutir e votar.","tipo":"analise","evidencias":[{"id":"1","trecho":"O projeto prevê uma transição de cinco anos"}]}
+        bad_review={"aprovado":False,"fatos_sustentados":False,"nota":{"pertinencia":20,"fundamentacao":10,"novidade":10,"profundidade":8,"clareza":8},"motivo":"Consequência sem base."}
+        ok_review={"aprovado":True,"fatos_sustentados":True,"nota":{"pertinencia":28,"fundamentacao":24,"novidade":17,"profundidade":12,"clareza":9},"motivo":"ok"}
+        with patch("analise_ia.providers",return_value=["gemini","groq"]), patch("analise_ia.ask",side_effect=[weak,bad_review,good,ok_review]) as call:
+            result=elaborate(story,self.story["titulo"])
+        self.assertEqual(result["nota"],90)
+        self.assertEqual(result["revisoes"],1)
+        self.assertIn("Consequência sem base",call.call_args_list[2].args[2]["problemas"])
