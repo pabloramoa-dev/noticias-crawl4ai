@@ -107,6 +107,7 @@ class EditorialTests(unittest.TestCase):
             self.assertIn("groq",analise_ia.providers())
             self.assertEqual(net.call_count,3)
             body=json.loads(net.call_args_list[0].args[0].data)
+            self.assertNotIn("Python-urllib",net.call_args_list[0].args[0].get_header("User-agent"))
             self.assertLessEqual(body["max_completion_tokens"],analise_ia.LIMITS["groq"]["saida"])
 
     def test_ia_dossie_cabe_na_cota_groq(self):
@@ -136,3 +137,19 @@ class EditorialTests(unittest.TestCase):
         story=dict(self.story,contexto_artigo="O projeto prevê uma transição de cinco anos para a nova tributação das empresas.")
         draft={"fala":"Mais contexto de CartaCapital: o projeto prevê uma transição de cinco anos para a nova tributação das empresas. Esse prazo permite examinar os custos de adaptação e o calendário de mudanças. É importante acompanhar as regras de transição antes de tirar conclusões sobre seus efeitos.","tipo":"analise","evidencias":[{"id":"1","trecho":"O projeto prevê uma transição de cinco anos para a nova tributação das empresas."}]}
         self.assertIsNone(valid_draft(draft,dossier(story,"Fonte: CartaCapital.")))
+
+    def test_ia_gemini_sobrecarregado_usa_reserva_gratuita(self):
+        import io, json, urllib.error
+        from unittest.mock import patch
+        import analise_ia
+        env={"GEMINI_API_KEY":"k","GEMINI_FREE_TIER_CONFIRMED":"true"}
+        busy=lambda:urllib.error.HTTPError("u",503,"ocupado",{},io.BytesIO(b"{}"))
+        ok=io.BytesIO(json.dumps({"candidates":[{"content":{"parts":[{"text":'{"fala":""}'}]}}]}).encode())
+        with patch.dict("os.environ",env,clear=True), patch.object(analise_ia,"_unavailable",set()), \
+             patch.object(analise_ia,"_calls",0), patch.object(analise_ia,"_used",{"gemini":0,"groq":0}), \
+             patch.dict(analise_ia.MODELS,{"gemini":"gemini-3.8-flash"}), \
+             patch.dict(analise_ia.FALLBACK,{"gemini":["gemini-3.6-flash"]}), patch("analise_ia.time.sleep"), \
+             patch("analise_ia.urllib.request.urlopen",side_effect=[busy(),busy(),busy(),ok]) as net:
+            self.assertEqual(analise_ia.ask("gemini","x",{}),{"fala":""})
+            self.assertIn("gemini-3.6-flash",net.call_args_list[-1].args[0].full_url)
+            self.assertEqual(analise_ia._used["gemini"],1)
