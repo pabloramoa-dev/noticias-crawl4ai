@@ -168,3 +168,10 @@ class EditorialTests(unittest.TestCase):
         self.assertEqual(result["nota"],90)
         self.assertEqual(result["revisoes"],1)
         self.assertIn("Consequência sem base",call.call_args_list[2].args[2]["problemas"])
+
+    def test_ia_trecho_com_reticencias_e_hifen(self):
+        from analise_ia import literal
+        texto="Ele afirmou que Rogério Marinho (PL-RN) deve vencer Davi Alcolumbre na disputa. \"Acho que temos votos\", disse o senador."
+        self.assertTrue(literal("Rogério Marinho (PL‑RN) deve vencer Davi Alcolumbre ... “Acho que temos votos”",texto))
+        self.assertFalse(literal("Davi Alcolumbre deve vencer Rogério Marinho",texto))
+        self.assertFalse(literal("“Acho que temos votos” ... Rogério Marinho (PL-RN) deve vencer",texto))
