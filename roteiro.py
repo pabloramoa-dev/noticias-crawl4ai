@@ -96,11 +96,11 @@ def fact_key(text):
 
 HOOKS = json.loads(Path(__file__).with_name("ganchos.json").read_text(encoding="utf-8"))
 CTA = (
-    "Siga o Direita na Pauta para acompanhar as próximas notícias.",
+    "Siga o Pauta Política do Dia para acompanhar as próximas notícias.",
     "Notícias e comentários todos os dias. Siga o perfil.",
-    "Acompanhe os próximos desdobramentos aqui no Direita na Pauta.",
+    "Acompanhe os próximos desdobramentos aqui no Pauta Política do Dia.",
     "Siga o perfil para não perder a próxima edição.",
-    "Informação e análise, sem enrolação. Siga o Direita na Pauta.",
+    "Informação e análise, sem enrolação. Siga o Pauta Política do Dia.",
 )
 def choose_hook(story, used, seed, recent=()):
     text = story["titulo"] + " " + story["resumo"]
@@ -167,8 +167,8 @@ def build(report):
         history_file.parent.mkdir(exist_ok=True)
         history_file.write_text(json.dumps(history + [{"id":m["gancho"], "data":date.isoformat()} for m in metadata], ensure_ascii=False, indent=2), encoding="utf-8")
     cta = CTA[int(hashlib.sha256(seed.encode()).hexdigest()[:8],16)%len(CTA)]
-    lines.append(dict(cena="cta", quem="bia", chamada="SIGA @DIREITANAPAUTA", sub="Notícias e comentários", fala=cta))
-    caption = "Direita na Pauta | Notícias e comentários\n" + "\n".join(f"{m['numero']}. {m['titulo']} — {m['fonte']}" for m in metadata) + "\n@direitanapauta"
+    lines.append(dict(cena="cta", quem="bia", chamada="SIGA @ODIANAPOLITICA", sub="Notícias e comentários", fala=cta))
+    caption = "Pauta Política do Dia | Notícias e comentários\n" + "\n".join(f"{m['numero']}. {m['titulo']} — {m['fonte']}" for m in metadata) + "\n@odianapolitica"
     return dict(tipo="aviso", apresenta="bia", titulo=metadata[0]["titulo"],
                 etiquetas=["POLÍTICA", date.strftime("%d/%m")], selo="NOTÍCIAS",
                 trilha=True, falas=lines, legenda=caption, metadados_editoriais=metadata,

@@ -74,7 +74,7 @@ jobs:
 
   instagram:
     needs: render
-    if: ${{ !cancelled() && ((needs.render.result == 'success' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publicar_extraordinaria && !inputs.validar_instagram) || (github.event_name == 'push' && github.event.head_commit.message == 'Lançar Direita na Pauta em 01/12/2026 e programar 8h/18h'))) || (github.event_name == 'workflow_dispatch' && inputs.validar_instagram)) }}
+    if: ${{ !cancelled() && ((needs.render.result == 'success' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publicar_extraordinaria && !inputs.validar_instagram) || github.event_name == 'push')) || (github.event_name == 'workflow_dispatch' && inputs.validar_instagram)) }}
     runs-on: ubuntu-latest
     timeout-minutes: 95
     permissions:
@@ -82,9 +82,8 @@ jobs:
       actions: read
     env:
       GH_TOKEN: ${{ github.token }}
-      EXPECTED_IG_USERNAME: direitanapauta
+      EXPECTED_IG_USERNAME: odianapolitica
       HORARIO: ${{ github.event.schedule }}
-      MENSAGEM_COMMIT: ${{ github.event.head_commit.message }}
       PUBLICAR_EXTRA: ${{ inputs.publicar_extraordinaria }}
       VALIDAR_APENAS: ${{ inputs.validar_instagram }}
     steps:
@@ -93,7 +92,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import os, subprocess, time
-          from datetime import datetime, date, timezone
+          from datetime import datetime, timezone
           from zoneinfo import ZoneInfo
 
           def resultado(liberado, motivo, edicao="", alvo=""):
@@ -120,18 +119,10 @@ jobs:
           if evento == "workflow_dispatch":
               resultado(True, "Edição extraordinária autorizada manualmente, sem limite de horário.", f"edição extraordinária {inicio:%H:%M} · {os.environ['GITHUB_RUN_ID']}", inicio.isoformat())
           if evento == "push":
-              if os.environ.get("MENSAGEM_COMMIT") != "Lançar Direita na Pauta em 01/12/2026 e programar 8h/18h" or dia != date(2026, 12, 1):
-                  resultado(False, "Push sem autorização específica de lançamento.")
-              if agora.date() != dia or not 0 <= (agora - inicio).total_seconds() < 3 * 3600:
-                  resultado(False, "Lançamento fora da janela autorizada.")
-              resultado(True, "Lançamento autorizado em 01/12/2026.", "lançamento", inicio.isoformat())
-          if dia < date(2026, 12, 2):
-              resultado(False, "Rotina regular inicia em 02/12/2026.")
+              resultado(False, "Push de código: validar a conta sem publicar.")
           hora = {"0 7 * * *": 8, "0 17 * * *": 18}.get(os.environ.get("HORARIO"))
           if hora is None:
               resultado(False, "Agendamento não reconhecido.")
-          if hora == 18 and dia < date(2026, 12, 4):
-              resultado(False, "02 e 03/12: somente a edição das 8h.")
           alvo = inicio.replace(hour=hora, minute=0, second=0, microsecond=0)
           espera = (alvo - agora).total_seconds()
           if espera > 3600 or espera < -5400:
@@ -172,13 +163,13 @@ jobs:
 
           try:
               verify_destination()
-              print("Conta verificada: @direitanapauta")
+              print("Conta verificada: @odianapolitica")
               if os.environ["TRAVA_LIBERADA"] != "true":
                   print("Validação concluída; publicação não autorizada pelo calendário.")
                   raise SystemExit(0)
               alvo = datetime.fromisoformat(os.environ["ALVO"])
               edicao = os.environ["EDICAO"]
-              legenda = f"Direita na Pauta | {alvo:%d/%m/%Y} | {edicao}\n\nNotícias e comentários da edição. @direitanapauta"
+              legenda = f"Pauta Política do Dia | {alvo:%d/%m/%Y} | {edicao}\n\nNotícias e comentários da edição. @odianapolitica"
               if already_published_caption(legenda):
                   print("Esta edição já está publicada.")
                   raise SystemExit(0)
@@ -190,12 +181,12 @@ jobs:
           except requests.RequestException:
               raise SystemExit("Falha de conexão durante a validação na Meta.") from None
           except RuntimeError:
-              raise SystemExit("Secrets ausentes ou credenciais sem acesso ao @direitanapauta.") from None
+              raise SystemExit("Secrets ausentes ou credenciais sem acesso ao @odianapolitica.") from None
           PY
       - uses: actions/download-artifact@v4
         if: steps.trava.outputs.liberado == 'true' && steps.destino.outputs.publicar == 'true'
         with:
-          name: direita-na-pauta
+          name: o-dia-na-politica
           path: edicao
       - name: Disponibilizar MP4 para a Meta
         if: steps.trava.outputs.liberado == 'true' && steps.destino.outputs.publicar == 'true'
@@ -203,8 +194,8 @@ jobs:
         run: |
           test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .visibility)" = public
           tag="ig-edicao-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          gh release create "$tag" edicao/output/direita-na-pauta.mp4 edicao/output/capa-edicao.jpg --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "$tag" --notes "Arquivo temporário para ingestão da Meta."
-          printf 'url=https://github.com/%s/releases/download/%s/direita-na-pauta.mp4\n' "$GITHUB_REPOSITORY" "$tag" >> "$GITHUB_OUTPUT"
+          gh release create "$tag" edicao/output/o-dia-na-politica.mp4 edicao/output/capa-edicao.jpg --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "$tag" --notes "Arquivo temporário para ingestão da Meta."
+          printf 'url=https://github.com/%s/releases/download/%s/o-dia-na-politica.mp4\n' "$GITHUB_REPOSITORY" "$tag" >> "$GITHUB_OUTPUT"
           printf 'cover=https://github.com/%s/releases/download/%s/capa-edicao.jpg\n' "$GITHUB_REPOSITORY" "$tag" >> "$GITHUB_OUTPUT"
       - name: Publicar Reel
         if: steps.trava.outputs.liberado == 'true' && steps.destino.outputs.publicar == 'true'
@@ -235,7 +226,7 @@ jobs:
               wait_ready(container)
               etapa = "publicação"
               media_id = publish(container)
-              print(f"Reel publicado em @direitanapauta. ID: {media_id}")
+              print(f"Reel publicado em @odianapolitica. ID: {media_id}")
           except requests.HTTPError as exc:
               raise SystemExit(f"Meta recusou a etapa de {etapa} (HTTP {exc.response.status_code}).") from None
           except requests.RequestException:
