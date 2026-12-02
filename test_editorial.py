@@ -71,7 +71,7 @@ class EditorialTests(unittest.TestCase):
         from unittest.mock import patch
         from analise_ia import elaborate
         story=dict(self.story, contexto_artigo="O projeto prevê uma transição de cinco anos para a nova tributação das empresas.")
-        draft={"fala":"Segundo CartaCapital, o projeto prevê uma transição de cinco anos para a nova tributação das empresas. Esse prazo é importante porque permite que as empresas adaptem seus processos ao novo sistema. A análise deve observar se as regras de transição reduzem a incerteza, sem presumir que isso acontecerá.","tipo":"analise","evidencias":[{"id":"1","trecho":"O projeto prevê uma transição de cinco anos para a nova tributação das empresas."}]}
+        draft={"fala":"O projeto prevê uma transição de cinco anos para a nova tributação das empresas. Esse prazo é importante porque permite que as empresas adaptem seus processos ao novo sistema. A análise deve observar se as regras de transição reduzem a incerteza, sem presumir que isso acontecerá.","tipo":"analise","evidencias":[{"id":"1","trecho":"O projeto prevê uma transição de cinco anos para a nova tributação das empresas."}]}
         review={"aprovado":True,"fatos_sustentados":True,"nota":{"pertinencia":30,"fundamentacao":25,"novidade":20,"profundidade":15,"clareza":10}}
         with patch("analise_ia.providers",return_value=["gemini","groq"]), patch("analise_ia.ask",side_effect=[draft,review]) as call:
             result=elaborate(story, self.story["titulo"])
@@ -117,3 +117,22 @@ class EditorialTests(unittest.TestCase):
         import json
         tamanho=len(json.dumps(dossier(story,self.story["titulo"]),ensure_ascii=False))
         self.assertLess(tamanho//3+LIMITS["groq"]["saida"]+1500,8000)
+
+    def test_bira_sem_prefixo_e_fonte_visual(self):
+        from unittest.mock import patch
+        story=dict(self.story, titulo="Congresso discute reforma tributária", resumo="O Congresso discutirá a proposta nesta semana.", fonte="InfoMoney",
+            contexto_artigo="A reforma tributária prevê cinco anos de transição para adaptação das empresas ao novo sistema.")
+        with patch("roteiro.elaborate",return_value=None):
+            script=build({"coleta":self.now.isoformat(),"noticias":[story]})
+        comment=next(f for f in script["falas"] if f["quem"]=="bira")
+        self.assertNotIn("Mais contexto",comment["fala"])
+        self.assertNotIn("Mais detalhes",comment["fala"])
+        self.assertNotIn("InfoMoney",comment["fala"])
+        self.assertEqual(comment["fonte"],"InfoMoney")
+        self.assertIn("InfoMoney",script["falas"][0]["fala"])
+
+    def test_ia_rejeita_prefixo_repetido(self):
+        from analise_ia import valid_draft, dossier
+        story=dict(self.story,contexto_artigo="O projeto prevê uma transição de cinco anos para a nova tributação das empresas.")
+        draft={"fala":"Mais contexto de CartaCapital: o projeto prevê uma transição de cinco anos para a nova tributação das empresas. Esse prazo permite examinar os custos de adaptação e o calendário de mudanças. É importante acompanhar as regras de transição antes de tirar conclusões sobre seus efeitos.","tipo":"analise","evidencias":[{"id":"1","trecho":"O projeto prevê uma transição de cinco anos para a nova tributação das empresas."}]}
+        self.assertIsNone(valid_draft(draft,dossier(story,"Fonte: CartaCapital.")))

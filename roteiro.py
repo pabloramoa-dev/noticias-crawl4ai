@@ -60,7 +60,7 @@ def contextual_comment(story, title, summary, narrated):
     if not candidates:
         return None
     _, sentence, source, link, kind = max(candidates, key=lambda x: x[0])
-    return dict(fala=f"Mais contexto, de {source}: {sentence}", fonte=source, link=link, tipo=kind, evidencia=sentence)
+    return dict(fala=sentence, fonte=source, link=link, tipo=kind, evidencia=sentence)
 
 
 def clean(text):
@@ -157,7 +157,7 @@ def build(report):
         # Se nem isso for possível, omitir a fala em vez de fabricar análise.
         if comment is None and factual and len(context_tokens(factual) - context_tokens(headline)) >= 3:
             intro = " ".join(part for part in (headline, hook_phrase, attribution) if part)
-            comment = dict(fala=f"Mais detalhes, de {source}: {factual}", fonte=source,
+            comment = dict(fala=factual, fonte=source,
                            link=story["link"], tipo="resumo factual", evidencia=factual)
         lines.append(dict(cena="abertura" if index==1 else "cartaz", quem="bia", rotulo=f"{index}/{len(stories)} • NOTÍCIA", nome=title, fonte=source, detalhe=hook_phrase or "Informação", fala=intro, legenda=intro))
         if comment:
