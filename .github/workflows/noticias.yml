@@ -14,9 +14,9 @@ on:
     branches: [main]
     paths: [coleta.py, roteiro.py, analise_ia.py, fontes.json, ganchos.json, test_editorial.py, .github/workflows/noticias.yml, .github/workflows/render-noticias.yml]
   schedule:
-    - cron: '0 7 * * *'
+    - cron: '0 6 * * *'
       timezone: 'America/Sao_Paulo'
-    - cron: '0 17 * * *'
+    - cron: '0 16 * * *'
       timezone: 'America/Sao_Paulo'
 
 permissions:
@@ -29,7 +29,7 @@ jobs:
   coleta:
     if: ${{ github.event_name != 'workflow_dispatch' || !inputs.validar_instagram }}
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -53,7 +53,14 @@ jobs:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           GEMINI_FREE_TIER_CONFIRMED: ${{ vars.GEMINI_FREE_TIER_CONFIRMED }}
           GROQ_FREE_TIER_CONFIRMED: ${{ vars.GROQ_FREE_TIER_CONFIRMED }}
-        run: python roteiro.py boletim.json roteiro-noticias.yaml --registrar-ganchos
+        run: |
+          # Limite global: se a IA não terminar, gere uma edição factual sem chamadas externas.
+          if ! timeout --kill-after=15s 8m python -u roteiro.py boletim.json roteiro-noticias.yaml --registrar-ganchos; then
+            echo "::warning::Análise IA não concluída; usando contexto factual verificável."
+            rm -f roteiro-noticias.yaml
+            GEMINI_API_KEY= GROQ_API_KEY= GEMINI_FREE_TIER_CONFIRMED=false GROQ_FREE_TIER_CONFIRMED=false python -u roteiro.py boletim.json roteiro-noticias.yaml --registrar-ganchos
+          fi
+          test -s roteiro-noticias.yaml
       - uses: actions/cache/save@v4
         if: github.event_name == 'schedule'
         with:
@@ -76,7 +83,7 @@ jobs:
     needs: render
     if: ${{ !cancelled() && ((needs.render.result == 'success' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publicar_extraordinaria && !inputs.validar_instagram) || github.event_name == 'push')) || (github.event_name == 'workflow_dispatch' && inputs.validar_instagram)) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 95
+    timeout-minutes: 155
     permissions:
       contents: write
       actions: read
@@ -120,17 +127,17 @@ jobs:
               resultado(True, "Edição extraordinária autorizada manualmente, sem limite de horário.", f"edição extraordinária {inicio:%H:%M} · {os.environ['GITHUB_RUN_ID']}", inicio.isoformat())
           if evento == "push":
               resultado(False, "Push de código: validar a conta sem publicar.")
-          hora = {"0 7 * * *": 8, "0 17 * * *": 18}.get(os.environ.get("HORARIO"))
+          hora = {"0 6 * * *": 8, "0 16 * * *": 18}.get(os.environ.get("HORARIO"))
           if hora is None:
               resultado(False, "Agendamento não reconhecido.")
           alvo = inicio.replace(hour=hora, minute=0, second=0, microsecond=0)
           espera = (alvo - agora).total_seconds()
-          if espera > 3600 or espera < -5400:
+          if espera > 7200 or espera < -10800:
               resultado(False, "Edição fora da janela de publicação.")
           if espera > 0:
               time.sleep(espera)
           agora = datetime.now(fuso)
-          if agora.date() != dia or not 0 <= (agora - alvo).total_seconds() < 5400:
+          if agora.date() != dia or not 0 <= (agora - alvo).total_seconds() < 10800:
               resultado(False, "Edição fora da janela de publicação.")
           resultado(True, "Horário de publicação liberado.", f"edição das {hora}h", alvo.isoformat())
           PY
