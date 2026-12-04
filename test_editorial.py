@@ -196,3 +196,8 @@ class EditorialTests(unittest.TestCase):
             self.assertEqual(call.call_count,1)
         data={"manchete":"m","fala_bia":"b","fontes":[{"id":"1","texto":"a"},{"id":"2","texto":"b"}]}
         self.assertEqual([s["id"] for s in review_dossier(data,draft)["fontes"]],["1"])
+
+    def test_ia_revisor_mede_novidade_contra_bia_e_nao_usa_memoria(self):
+        from analise_ia import REVIEW
+        self.assertIn("em relação à fala da Bia", REVIEW)
+        self.assertIn("não use conhecimento próprio", REVIEW)
