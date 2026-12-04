@@ -14,7 +14,13 @@ on:
     branches: [main]
     paths: [coleta.py, roteiro.py, analise_ia.py, fontes.json, ganchos.json, test_editorial.py, .github/workflows/noticias.yml, .github/workflows/render-noticias.yml]
   schedule:
+    # Gatilhos reserva (5h e 15h): o GitHub costuma atrasar agendamentos. A publicação
+    # continua às 8h e às 18h; a legenda da edição impede publicar duas vezes.
+    - cron: '0 5 * * *'
+      timezone: 'America/Sao_Paulo'
     - cron: '0 6 * * *'
+      timezone: 'America/Sao_Paulo'
+    - cron: '0 15 * * *'
       timezone: 'America/Sao_Paulo'
     - cron: '0 16 * * *'
       timezone: 'America/Sao_Paulo'
@@ -89,7 +95,7 @@ jobs:
     needs: render
     if: ${{ !cancelled() && ((needs.render.result == 'success' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publicar_extraordinaria && !inputs.validar_instagram) || github.event_name == 'push')) || (github.event_name == 'workflow_dispatch' && inputs.validar_instagram)) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 155
+    timeout-minutes: 275
     permissions:
       contents: write
       actions: read
@@ -133,12 +139,12 @@ jobs:
               resultado(True, "Edição extraordinária autorizada manualmente, sem limite de horário.", f"edição extraordinária {inicio:%H:%M} · {os.environ['GITHUB_RUN_ID']}", inicio.isoformat())
           if evento == "push":
               resultado(False, "Push de código: validar a conta sem publicar.")
-          hora = {"0 6 * * *": 8, "0 16 * * *": 18}.get(os.environ.get("HORARIO"))
+          hora = {"0 5 * * *": 8, "0 6 * * *": 8, "0 15 * * *": 18, "0 16 * * *": 18}.get(os.environ.get("HORARIO"))
           if hora is None:
               resultado(False, "Agendamento não reconhecido.")
           alvo = inicio.replace(hour=hora, minute=0, second=0, microsecond=0)
           espera = (alvo - agora).total_seconds()
-          if espera > 7200 or espera < -10800:
+          if espera > 14400 or espera < -10800:
               resultado(False, "Edição fora da janela de publicação.")
           if espera > 0:
               time.sleep(espera)
