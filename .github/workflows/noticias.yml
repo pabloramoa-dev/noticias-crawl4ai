@@ -15,6 +15,10 @@ on:
         type: choice
         options: [nenhuma, 8h, 18h]
         default: nenhuma
+  # Disparo na hora exata pelo cron-job.org (5h → edição das 8h; 15h → edição das 18h),
+  # com client_payload {"edicao": "8h" | "18h"}; qualquer outro valor só testa o acesso.
+  repository_dispatch:
+    types: [edicao_regular]
   push:
     branches: [main]
     paths: [coleta.py, roteiro.py, analise_ia.py, fontes.json, ganchos.json, test_editorial.py, .github/workflows/noticias.yml, .github/workflows/render-noticias.yml]
@@ -40,7 +44,7 @@ concurrency:
 
 jobs:
   coleta:
-    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.validar_instagram }}
+    if: ${{ (github.event_name != 'workflow_dispatch' || !inputs.validar_instagram) && (github.event_name != 'repository_dispatch' || github.event.client_payload.edicao == '8h' || github.event.client_payload.edicao == '18h') }}
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:
@@ -100,7 +104,7 @@ jobs:
 
   instagram:
     needs: render
-    if: ${{ !cancelled() && ((needs.render.result == 'success' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.publicar_extraordinaria || inputs.edicao_regular == '8h' || inputs.edicao_regular == '18h') && !inputs.validar_instagram) || github.event_name == 'push')) || (github.event_name == 'workflow_dispatch' && inputs.validar_instagram)) }}
+    if: ${{ !cancelled() && ((needs.render.result == 'success' && (github.event_name == 'schedule' || github.event_name == 'repository_dispatch' || (github.event_name == 'workflow_dispatch' && (inputs.publicar_extraordinaria || inputs.edicao_regular == '8h' || inputs.edicao_regular == '18h') && !inputs.validar_instagram) || github.event_name == 'push')) || (github.event_name == 'workflow_dispatch' && inputs.validar_instagram)) }}
     runs-on: ubuntu-latest
     timeout-minutes: 275
     permissions:
@@ -112,7 +116,7 @@ jobs:
       HORARIO: ${{ github.event.schedule }}
       PUBLICAR_EXTRA: ${{ inputs.publicar_extraordinaria }}
       VALIDAR_APENAS: ${{ inputs.validar_instagram }}
-      EDICAO_REGULAR: ${{ inputs.edicao_regular }}
+      EDICAO_REGULAR: ${{ inputs.edicao_regular || github.event.client_payload.edicao }}
     steps:
       - name: Autorizar publicação regular ou extraordinária
         id: trava
@@ -132,14 +136,14 @@ jobs:
 
           fuso = ZoneInfo("America/Sao_Paulo")
           evento = os.environ.get("GITHUB_EVENT_NAME")
-          regular = os.environ.get("EDICAO_REGULAR") if evento == "workflow_dispatch" else ""
+          regular = os.environ.get("EDICAO_REGULAR") if evento in ("workflow_dispatch", "repository_dispatch") else ""
           if regular not in ("8h", "18h"):
               regular = ""
           if evento == "workflow_dispatch" and os.environ.get("VALIDAR_APENAS") == "true":
               resultado(False, "Execução manual sem autorização de publicação.")
           if evento == "workflow_dispatch" and not regular and os.environ.get("PUBLICAR_EXTRA") != "true":
               resultado(False, "Execução manual sem autorização de publicação.")
-          if evento not in ("schedule", "push", "workflow_dispatch"):
+          if evento not in ("schedule", "push", "workflow_dispatch") and not regular:
               resultado(False, "Evento não autorizado.")
           criada = subprocess.check_output([
               "gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}",
