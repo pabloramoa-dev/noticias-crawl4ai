@@ -181,7 +181,7 @@ class EditorialTests(unittest.TestCase):
         import analise_ia
         env = {"GROQ_API_KEY":"k","GROQ_FREE_TIER_CONFIRMED":"true","GEMINI_API_KEY":"k","GEMINI_FREE_TIER_CONFIRMED":"true"}
         with patch.dict("os.environ",env,clear=True), patch.object(analise_ia,"_unavailable",set()):
-            self.assertEqual(analise_ia.providers(),["gemini","groq"])
+            self.assertEqual(analise_ia.providers(),["gemini","groq","qwen"])
             self.assertEqual(analise_ia.REQUEST_TIMEOUT,30)
             with patch.object(analise_ia,"_edition_started",None), patch("analise_ia._elaborate",side_effect=analise_ia.EditorialDeadline):
                 self.assertIsNone(analise_ia.elaborate(self.story,self.story["titulo"]))
@@ -201,3 +201,24 @@ class EditorialTests(unittest.TestCase):
         from analise_ia import REVIEW
         self.assertIn("em relação à fala da Bia", REVIEW)
         self.assertIn("não use conhecimento próprio", REVIEW)
+
+    def test_ia_qwen_revisa_groq_quando_gemini_cai(self):
+        import io, json
+        from unittest.mock import patch
+        import analise_ia
+        story=dict(self.story, contexto_artigo="O projeto prevê uma transição de cinco anos para a nova tributação das empresas.")
+        draft={"fala":"O projeto prevê uma transição de cinco anos para a nova tributação das empresas. Esse prazo é importante porque permite que as empresas adaptem seus processos ao novo sistema. A análise deve observar se as regras de transição reduzem a incerteza, sem presumir que isso acontecerá.","tipo":"analise","evidencias":[{"id":"1","trecho":"O projeto prevê uma transição de cinco anos"}]}
+        review={"aprovado":True,"fatos_sustentados":True,"nota":{"pertinencia":28,"fundamentacao":24,"novidade":17,"profundidade":12,"clareza":9},"motivo":"ok"}
+        with patch("analise_ia.providers",return_value=["groq","qwen"]), patch("analise_ia.ask",side_effect=[draft,review]) as call:
+            result=analise_ia._elaborate(story,self.story["titulo"])
+        self.assertEqual([c.args[0] for c in call.call_args_list],["groq","qwen"])
+        self.assertEqual(result["revisor_ia"],"qwen/qwen3.8-27b")
+        env={"GROQ_API_KEY":"k","GROQ_FREE_TIER_CONFIRMED":"true"}
+        body=io.BytesIO(json.dumps({"choices":[{"message":{"content":"<think>x</think>\n{\"aprovado\": true}"}}]}).encode())
+        with patch.dict("os.environ",env,clear=True), patch.object(analise_ia,"_unavailable",set()), \
+             patch.object(analise_ia,"_calls",0), patch("analise_ia.time.sleep"), \
+             patch("analise_ia.urllib.request.urlopen",return_value=body) as net:
+            self.assertEqual(analise_ia.ask("qwen","x",{}),{"aprovado":True})
+            sent=json.loads(net.call_args.args[0].data)
+            self.assertEqual(sent["model"],"qwen/qwen3.8-27b")
+            self.assertNotIn("reasoning_effort",sent)
