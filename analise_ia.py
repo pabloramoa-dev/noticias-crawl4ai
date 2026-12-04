@@ -271,6 +271,8 @@ def review_score(review):
 AUTHOR += "\nPriorize uma única informação nova específica e verificável. Copie a evidência literalmente, use somente IDs presentes no dossiê e não acrescente consequências sem respaldo. Se não houver base para análise, escolha contexto factual. Prefira 45 a 55 palavras."
 REVIEW += "\nAvalie a fundamentação separadamente da profundidade. Dê nota inteira em cada dimensão; marque aprovado e fatos_sustentados coerentemente com os critérios. Contexto factual novo pode ter profundidade pela relevância documentada, sem exigir especulação. Em caso de rejeição, identifique exatamente o trecho e o motivo, sem inventar exigências."
 
+REVIEW += "\nNovidade se mede em relação à fala da Bia: a informação nova deve vir das fontes do dossiê, então coincidir com a fonte é o esperado e não reduz a nota. Avalie apenas contra o dossiê: não use conhecimento próprio sobre cargos, datas ou fatos posteriores para contestar o que as fontes afirmam, porque ele pode estar desatualizado."
+
 REVISE = AUTHOR + """
 Você recebe também sua proposta anterior e os problemas apontados. Reescreva corrigindo todos eles: retire qualquer afirmação, consequência ou motivação que não esteja nos trechos; transforme interpretação em hipótese atribuída ou condicional ("pode", "a depender de"); copie as evidências literalmente do texto da fonte."""
 
