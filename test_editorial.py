@@ -73,7 +73,7 @@ class EditorialTests(unittest.TestCase):
         story=dict(self.story, contexto_artigo="O projeto prevê uma transição de cinco anos para a nova tributação das empresas.")
         draft={"fala":"O projeto prevê uma transição de cinco anos para a nova tributação das empresas. Esse prazo é importante porque permite que as empresas adaptem seus processos ao novo sistema. A análise deve observar se as regras de transição reduzem a incerteza, sem presumir que isso acontecerá.","tipo":"analise","evidencias":[{"id":"1","trecho":"O projeto prevê uma transição de cinco anos para a nova tributação das empresas."}]}
         review={"aprovado":True,"fatos_sustentados":True,"nota":{"pertinencia":30,"fundamentacao":25,"novidade":20,"profundidade":15,"clareza":10}}
-        with patch("analise_ia.providers",return_value=["groq","gemini"]), patch("analise_ia.ask",side_effect=[draft,review]) as call:
+        with patch("analise_ia.providers",return_value=["gemini","groq"]), patch("analise_ia.ask",side_effect=[draft,review]) as call:
             result=elaborate(story, self.story["titulo"])
             self.assertEqual(result["nota"],100)
             self.assertEqual(call.call_args_list[1].args[0],"groq")
@@ -149,11 +149,10 @@ class EditorialTests(unittest.TestCase):
              patch.object(analise_ia,"_calls",0), patch.object(analise_ia,"_used",{"gemini":0,"groq":0}), \
              patch.dict(analise_ia.MODELS,{"gemini":"gemini-3.8-flash"}), \
              patch.dict(analise_ia.FALLBACK,{"gemini":["gemini-3.6-flash"]}), patch("analise_ia.time.sleep"), \
-             patch("analise_ia.urllib.request.urlopen",side_effect=[busy(),busy(),ok]) as net:
-            self.assertIsNone(analise_ia.ask("gemini","x",{}))
+             patch("analise_ia.urllib.request.urlopen",side_effect=[busy(),ok]) as net:
             self.assertEqual(analise_ia.ask("gemini","x",{}),{"fala":""})
             self.assertIn("gemini-3.6-flash",net.call_args_list[-1].args[0].full_url)
-            self.assertEqual(analise_ia._used["gemini"],3)
+            self.assertEqual(analise_ia._used["gemini"],2)
 
     def test_ia_revisao_guiada_corrige_rascunho(self):
         from unittest.mock import patch
@@ -164,7 +163,7 @@ class EditorialTests(unittest.TestCase):
         good={"fala":base+"O prazo importa porque dá às empresas tempo para adaptar sistemas. Na leitura conservadora, a transição pode reduzir incerteza, mas o efeito concreto ainda depende das regras finais que deputados e senadores vão discutir e votar.","tipo":"analise","evidencias":[{"id":"1","trecho":"O projeto prevê uma transição de cinco anos"}]}
         bad_review={"aprovado":False,"fatos_sustentados":False,"nota":{"pertinencia":20,"fundamentacao":10,"novidade":10,"profundidade":8,"clareza":8},"motivo":"Consequência sem base."}
         ok_review={"aprovado":True,"fatos_sustentados":True,"nota":{"pertinencia":28,"fundamentacao":24,"novidade":17,"profundidade":12,"clareza":9},"motivo":"ok"}
-        with patch("analise_ia.providers",return_value=["groq","gemini"]), patch("analise_ia.ask",side_effect=[weak,bad_review,good,ok_review]) as call:
+        with patch("analise_ia.providers",return_value=["gemini","groq"]), patch("analise_ia.ask",side_effect=[weak,bad_review,good,ok_review]) as call:
             result=elaborate(story,self.story["titulo"])
         self.assertEqual(result["nota"],90)
         self.assertEqual(result["revisoes"],1)
@@ -182,7 +181,18 @@ class EditorialTests(unittest.TestCase):
         import analise_ia
         env = {"GROQ_API_KEY":"k","GROQ_FREE_TIER_CONFIRMED":"true","GEMINI_API_KEY":"k","GEMINI_FREE_TIER_CONFIRMED":"true"}
         with patch.dict("os.environ",env,clear=True), patch.object(analise_ia,"_unavailable",set()):
-            self.assertEqual(analise_ia.providers(),["groq","gemini"])
+            self.assertEqual(analise_ia.providers(),["gemini","groq"])
             self.assertEqual(analise_ia.REQUEST_TIMEOUT,30)
             with patch.object(analise_ia,"_edition_started",None), patch("analise_ia._elaborate",side_effect=analise_ia.EditorialDeadline):
                 self.assertIsNone(analise_ia.elaborate(self.story,self.story["titulo"]))
+
+    def test_ia_revisor_independente_e_dossie_enxuto(self):
+        from unittest.mock import patch
+        from analise_ia import _elaborate, review_dossier
+        story=dict(self.story, contexto_artigo="O projeto prevê uma transição de cinco anos para a nova tributação das empresas.")
+        draft={"fala":"O projeto prevê uma transição de cinco anos para a nova tributação das empresas. Esse prazo é importante porque permite que as empresas adaptem seus processos ao novo sistema. A análise deve observar se as regras de transição reduzem a incerteza, sem presumir que isso acontecerá.","tipo":"analise","evidencias":[{"id":"1","trecho":"O projeto prevê uma transição de cinco anos"}]}
+        with patch("analise_ia.providers",return_value=["groq"]), patch("analise_ia.ask",side_effect=[draft]) as call:
+            self.assertIsNone(_elaborate(story,self.story["titulo"]))
+            self.assertEqual(call.call_count,1)
+        data={"manchete":"m","fala_bia":"b","fontes":[{"id":"1","texto":"a"},{"id":"2","texto":"b"}]}
+        self.assertEqual([s["id"] for s in review_dossier(data,draft)["fontes"]],["1"])
