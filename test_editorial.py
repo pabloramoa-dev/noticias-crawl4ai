@@ -243,19 +243,17 @@ class EditorialTests(unittest.TestCase):
         self.assertEqual(sum("penas" in x["titulo"] for x in escolhidas), 1)
         self.assertIn(outras[2], escolhidas)
 
-    def test_pauta_repetida_em_cadeia(self):
-        from coleta import diverse
-        def it(t, r=""):
-            return {"titulo": t, "resumo": r, "contexto_artigo": "", "link": "https://example.org/" + t[:15]}
-        a = it("Toffoli acompanha Moraes para validar a Lei da Dosimetria", "Ministro segue relator no julgamento da Lei da Dosimetria.")
-        b = it("Moraes vota pela validade da Lei da Dosimetria e limita redução da pena de Bolsonaro", "Relator impõe limites à redução de pena de Bolsonaro e condenados.")
-        c = it("Moraes vota a favor de lei que pode reduzir pena de Bolsonaro e condenados pelo 8/1", "Relator admite redução de pena de Bolsonaro e condenados.")
-        outras = [it("Justiça libera lives no Discord para maiores", "Plataforma volta a transmitir."),
-                  it("Zanin vota contra escolas cívico-militares em São Paulo", "Modelo paulista é questionado."),
-                  it("Pesquisa Gerp mede preferência para comando da Câmara", "Nikolas lidera levantamento."),
-                  it("Saem regras do fim da escala 6x1 para telemarketing", "Categorias terão regime especial."),
-                  it("Governo bloqueia verba do Orçamento de 2027", "Fazenda detalha contingenciamento.")]
-        escolhidas = diverse([a, b, c] + outras, 5, [a, b, c] + outras)
-        self.assertEqual(escolhidas[0], a)
-        self.assertNotIn(c, escolhidas)
-        self.assertEqual(len(escolhidas), 5)
+    def test_pauta_agrupada_por_ia(self):
+        from unittest.mock import patch
+        import coleta
+        def it(t):
+            return {"titulo": t, "resumo": "", "link": "https://example.org/" + t[:15]}
+        s = [it("Moraes vota a favor de lei que pode reduzir pena de Bolsonaro"), it("Toffoli segue Moraes e STF tem 2 votos para validar Lei da Dosimetria"),
+             it("Zanin vota contra escolas cívico-militares"), it("Pesquisa Gerp sobre a Câmara"), it("Discurso de Lula no Mercosul"),
+             it("PF e PRF serão comandadas pelo Ministério da Segurança Pública"), it("Lei da Dosimetria: o que muda")]
+        grupos = {"grupos": [["0", "1", "6"], ["2"], ["3"], ["4"], ["5"]]}
+        with patch("analise_ia.providers", return_value=["groq"]), patch("analise_ia.ask", return_value=grupos):
+            escolhidas = coleta.distinct(s, 5)
+        self.assertEqual([x["titulo"] for x in escolhidas], [s[i]["titulo"] for i in (0, 2, 3, 4, 5)])
+        with patch("analise_ia.providers", return_value=["groq"]), patch("analise_ia.ask", return_value={"grupos": [["0"]]}):
+            self.assertEqual(coleta.distinct(s, 5), s[:5])
