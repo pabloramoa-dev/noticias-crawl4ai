@@ -304,15 +304,18 @@ def diverse(ranked, limit, corpus=()):
     def same_topic(a, b):
         score = cosine(vectors[id(a)], vectors[id(b)])
         return score >= SAME_TOPIC or (score >= .15 and rare_overlap(vectors[id(a)], vectors[id(b)], df, len(pool)) >= 3)
-    chosen = []
+    chosen, clusters = [], []
     for item in ranked:
-        repeated = next((c for c in chosen if same_event(item, c) or same_topic(item, c)), None)
-        if repeated:
-            print(f'Pauta repetida descartada: "{item["titulo"][:90]}" (mesmo assunto de "{repeated["titulo"][:60]}")')
+        # Compara também com as matérias já descartadas de cada pauta: a cobertura de um mesmo
+        # assunto muda de palavras de veículo para veículo, mas se encadeia.
+        cluster = next((c for c in clusters if any(same_event(item, x) or same_topic(item, x) for x in c)), None)
+        if cluster:
+            print(f'Pauta repetida descartada: "{item["titulo"][:90]}" (mesmo assunto de "{cluster[0]["titulo"][:60]}")')
+            cluster.append(item)
             continue
-        chosen.append(item)
-        if len(chosen) == limit:
-            break
+        if len(chosen) < limit:
+            chosen.append(item)
+            clusters.append([item])
     return chosen
 
 def is_update(item, previous):
