@@ -242,3 +242,20 @@ class EditorialTests(unittest.TestCase):
         self.assertEqual(len(escolhidas), 5)
         self.assertEqual(sum("penas" in x["titulo"] for x in escolhidas), 1)
         self.assertIn(outras[2], escolhidas)
+
+    def test_pauta_repetida_em_cadeia(self):
+        from coleta import diverse
+        def it(t, r=""):
+            return {"titulo": t, "resumo": r, "contexto_artigo": "", "link": "https://example.org/" + t[:15]}
+        a = it("Toffoli acompanha Moraes para validar a Lei da Dosimetria", "Ministro segue relator no julgamento da Lei da Dosimetria.")
+        b = it("Moraes vota pela validade da Lei da Dosimetria e limita redução da pena de Bolsonaro", "Relator impõe limites à redução de pena de Bolsonaro e condenados.")
+        c = it("Moraes vota a favor de lei que pode reduzir pena de Bolsonaro e condenados pelo 8/1", "Relator admite redução de pena de Bolsonaro e condenados.")
+        outras = [it("Justiça libera lives no Discord para maiores", "Plataforma volta a transmitir."),
+                  it("Zanin vota contra escolas cívico-militares em São Paulo", "Modelo paulista é questionado."),
+                  it("Pesquisa Gerp mede preferência para comando da Câmara", "Nikolas lidera levantamento."),
+                  it("Saem regras do fim da escala 6x1 para telemarketing", "Categorias terão regime especial."),
+                  it("Governo bloqueia verba do Orçamento de 2027", "Fazenda detalha contingenciamento.")]
+        escolhidas = diverse([a, b, c] + outras, 5, [a, b, c] + outras)
+        self.assertEqual(escolhidas[0], a)
+        self.assertNotIn(c, escolhidas)
+        self.assertEqual(len(escolhidas), 5)
