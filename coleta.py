@@ -1,6 +1,9 @@
 import asyncio
 import json
+import math
 import re
+import unicodedata
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit, urlunsplit
@@ -249,6 +252,69 @@ def same_event(a, b):
         similarity(tokens(a.get("resumo", "")), tokens(b.get("resumo", ""))) >= .28
     )
 
+MONTHS = {m: str(i) for i, m in enumerate("janeiro fevereiro março abril maio junho julho agosto setembro outubro novembro dezembro".split(), 1)}
+TOPIC_STOP = STOP | set("ainda também nesta neste nesse nessa sexta segunda terça quarta quinta sábado domingo hoje ontem anos ano feira disse afirmou segundo pode deve vai foram está estão após antes durante".split())
+
+def topic_words(item):
+    text = " ".join((item.get("titulo", ""), item.get("titulo", ""), item.get("resumo", ""), item.get("contexto_artigo", "")[:900]))
+    text = unicodedata.normalize("NFKC", text).casefold()
+    # "8/1", "8 de janeiro" e "8/01" são o mesmo marco: viram uma só palavra.
+    text = re.sub(r"\b(\d{1,2})\s*(?:/\s*0?(\d{1,2})\b|de\s+(janeiro|fevereiro|março|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro))",
+                  lambda m: " data%s%s " % (m.group(1), m.group(2) or MONTHS.get(m.group(3), "")), text)
+    words = re.findall(r"[^\W_]{3,}", text)
+    # Radical de 6 letras: pena/penas, julgamento/julgar, condenados/condenação contam juntos.
+    return [w[:6] for w in words if w not in TOPIC_STOP]
+
+# Instituições e verbos de rotina aparecem em pautas diferentes; não provam assunto repetido.
+GENERIC = {w[:6] for w in """stf supremo tribunal federal ministro ministra ministros julgamento julga julgar plenário
+corte justiça câmara senado congresso deputado deputados senador senadores governo presidente
+projeto proposta votação vota votar decisão decide aprova aprovou analisa análise relator
+partido federal nacional brasil brasileiro""".split()}
+
+def rare_overlap(a, b, df, total):
+    """Palavras raras em comum (nomes, termos técnicos) entre as duas matérias."""
+    limit = max(3, total * .04)
+    return len({w for w in a if df[w] <= limit and w not in GENERIC} & set(b))
+
+def topic_vectors(items):
+    """TF-IDF de título + resumo + início da matéria: palavras raras (dosimetria, Alcolumbre)
+    pesam mais que as comuns (STF, governo), separando assunto repetido de assunto vizinho."""
+    docs = [Counter(topic_words(item)) for item in items]
+    total = len(docs) or 1
+    df = Counter(word for doc in docs for word in doc)
+    vectors = []
+    for doc in docs:
+        vec = {w: (1 + math.log(n)) * math.log((1 + total) / (1 + df[w])) for w, n in doc.items()}
+        norm = math.sqrt(sum(v * v for v in vec.values())) or 1
+        vectors.append({w: v / norm for w, v in vec.items()})
+    return vectors
+
+def cosine(a, b):
+    if len(a) > len(b):
+        a, b = b, a
+    return sum(v * b.get(w, 0) for w, v in a.items())
+
+SAME_TOPIC = .30
+
+def diverse(ranked, limit, corpus=()):
+    """Escolhe as mais bem pontuadas sem repetir assunto: cinco notícias diferentes por edição."""
+    pool = list(ranked) + [x for x in corpus if x not in ranked]
+    vectors = dict(zip(map(id, pool), topic_vectors(pool)))
+    df = Counter(w for x in pool for w in vectors[id(x)])
+    def same_topic(a, b):
+        score = cosine(vectors[id(a)], vectors[id(b)])
+        return score >= SAME_TOPIC or (score >= .15 and rare_overlap(vectors[id(a)], vectors[id(b)], df, len(pool)) >= 3)
+    chosen = []
+    for item in ranked:
+        repeated = next((c for c in chosen if same_event(item, c) or same_topic(item, c)), None)
+        if repeated:
+            print(f'Pauta repetida descartada: "{item["titulo"][:90]}" (mesmo assunto de "{repeated["titulo"][:60]}")')
+            continue
+        chosen.append(item)
+        if len(chosen) == limit:
+            break
+    return chosen
+
 def is_update(item, previous):
     return (item["link"] != previous["link"] and
             timestamp(item["data"]) > timestamp(previous["data"]) and
@@ -290,7 +356,8 @@ def rank(media, official, posts, now, history=(), limit=5):
                            fontes_oficiais_relacionadas=official_links[:3], redes_sociais=social_links[:3],
                            confirmacao="corroboracao candidata; verificar conteúdo" if coverage or official_links else "fonte única; atribuir explicitamente",
                            atualizacao=bool(previous)))
-    return sorted(ranked, key=lambda item: (item["pontuacao"], item["data"]), reverse=True)[:limit]
+    ranked = sorted(ranked, key=lambda item: (item["pontuacao"], item["data"]), reverse=True)
+    return diverse(ranked, limit, media)
 
 async def discovery(client, topics, now):
     feeds = [
