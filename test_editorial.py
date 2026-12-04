@@ -222,3 +222,23 @@ class EditorialTests(unittest.TestCase):
             sent=json.loads(net.call_args.args[0].data)
             self.assertEqual(sent["model"],"qwen/qwen3.8-27b")
             self.assertNotIn("reasoning_effort",sent)
+
+    def test_pauta_sem_assunto_repetido(self):
+        from coleta import diverse
+        def it(t, r, c=""):
+            return {"titulo": t, "resumo": r, "contexto_artigo": c, "link": "https://example.org/" + t[:12]}
+        stf = [it("STF retoma julgamento sobre dosimetria das penas do 8 de janeiro", "Plenário analisa recurso que pode reduzir penas de condenados pelos atos de 8 de janeiro.", "O Supremo retomou o julgamento da dosimetria das penas aplicadas aos condenados pelos atos de 8 de janeiro de 2023."),
+               it("Moraes vota contra reduzir penas de condenados pelos atos golpistas", "Relator manteve a dosimetria aplicada aos réus do 8 de janeiro.", "Alexandre de Moraes votou para manter a dosimetria das penas dos condenados pelo 8 de janeiro."),
+               it("Fux pede vista e suspende análise da revisão de penas do 8/1", "Pedido de vista interrompe julgamento sobre dosimetria no STF.", "O ministro Luiz Fux pediu vista no julgamento sobre a dosimetria das penas do 8 de janeiro.")]
+        outras = [it("Câmara aprova reforma do setor elétrico", "Texto muda regras de tarifas de energia.", "A Câmara aprovou a reforma do setor elétrico."),
+                  it("Governo anuncia bloqueio de R$ 5 bilhões no Orçamento", "Fazenda detalha contingenciamento.", "O governo anunciou bloqueio de despesas no Orçamento."),
+                  it("STF decide sobre porte de maconha para uso pessoal", "Corte define critério de quantidade.", "O Supremo concluiu julgamento sobre porte de maconha."),
+                  it("Senado aprova PEC da segurança pública", "Proposta cria fundo e integra polícias.", "O Senado aprovou a PEC da segurança pública."),
+                  it("Alcolumbre marca sabatina de indicado ao TCU", "Sabatina ocorre na próxima semana.", "Alcolumbre marcou a sabatina do indicado ao Tribunal de Contas da União.")]
+        filler = [it(f"Tema {i} {t}", f"Detalhes sobre {t}.", f"A matéria trata de {t}.") for i, t in enumerate(
+            "imposto de renda|indústria naval|arcabouço fiscal|concessão de rodovias|fraude no INSS|juros e inflação|agência reguladora|cassação de prefeito|Bolsa Família|CPI das bets|crise diplomática|gastos tributários".split("|"))]
+        ranked = [stf[0], stf[1], outras[0], stf[2]] + outras[1:]
+        escolhidas = diverse(ranked, 5, ranked + filler)
+        self.assertEqual(len(escolhidas), 5)
+        self.assertEqual(sum("penas" in x["titulo"] for x in escolhidas), 1)
+        self.assertIn(outras[2], escolhidas)
