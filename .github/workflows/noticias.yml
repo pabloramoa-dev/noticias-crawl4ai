@@ -10,25 +10,32 @@ on:
         description: "Validar credenciais do Instagram sem publicar"
         type: boolean
         default: false
+      edicao_regular:
+        description: "Forçar a edição regular do dia (8h ou 18h) quando o agendamento do GitHub atrasar"
+        type: choice
+        options: [nenhuma, 8h, 18h]
+        default: nenhuma
   push:
     branches: [main]
     paths: [coleta.py, roteiro.py, analise_ia.py, fontes.json, ganchos.json, test_editorial.py, .github/workflows/noticias.yml, .github/workflows/render-noticias.yml]
   schedule:
-    # Gatilhos reserva (5h e 15h): o GitHub costuma atrasar agendamentos. A publicação
-    # continua às 8h e às 18h; a legenda da edição impede publicar duas vezes.
-    - cron: '0 5 * * *'
+    # Publicação às 8h e às 18h. O GitHub atrasa (e às vezes descarta) agendamentos na hora
+    # cheia, quando a fila é maior; por isso dois gatilhos por edição, em minutos quebrados,
+    # com horas de antecedência. A legenda da edição impede publicar duas vezes.
+    - cron: '13 5 * * *'
       timezone: 'America/Sao_Paulo'
-    - cron: '0 6 * * *'
+    - cron: '47 5 * * *'
       timezone: 'America/Sao_Paulo'
-    - cron: '0 15 * * *'
+    - cron: '13 15 * * *'
       timezone: 'America/Sao_Paulo'
-    - cron: '0 16 * * *'
+    - cron: '47 15 * * *'
       timezone: 'America/Sao_Paulo'
 
 permissions:
   contents: read
 concurrency:
-  group: noticias
+  # Push de código só valida; em fila separada, nunca cancela uma edição agendada pendente.
+  group: noticias-${{ github.event_name == 'push' && 'codigo' || 'edicao' }}
   cancel-in-progress: false
 
 jobs:
@@ -93,7 +100,7 @@ jobs:
 
   instagram:
     needs: render
-    if: ${{ !cancelled() && ((needs.render.result == 'success' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publicar_extraordinaria && !inputs.validar_instagram) || github.event_name == 'push')) || (github.event_name == 'workflow_dispatch' && inputs.validar_instagram)) }}
+    if: ${{ !cancelled() && ((needs.render.result == 'success' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.publicar_extraordinaria || inputs.edicao_regular == '8h' || inputs.edicao_regular == '18h') && !inputs.validar_instagram) || github.event_name == 'push')) || (github.event_name == 'workflow_dispatch' && inputs.validar_instagram)) }}
     runs-on: ubuntu-latest
     timeout-minutes: 275
     permissions:
@@ -105,6 +112,7 @@ jobs:
       HORARIO: ${{ github.event.schedule }}
       PUBLICAR_EXTRA: ${{ inputs.publicar_extraordinaria }}
       VALIDAR_APENAS: ${{ inputs.validar_instagram }}
+      EDICAO_REGULAR: ${{ inputs.edicao_regular }}
     steps:
       - name: Autorizar publicação regular ou extraordinária
         id: trava
@@ -124,7 +132,12 @@ jobs:
 
           fuso = ZoneInfo("America/Sao_Paulo")
           evento = os.environ.get("GITHUB_EVENT_NAME")
-          if evento == "workflow_dispatch" and (os.environ.get("PUBLICAR_EXTRA") != "true" or os.environ.get("VALIDAR_APENAS") == "true"):
+          regular = os.environ.get("EDICAO_REGULAR") if evento == "workflow_dispatch" else ""
+          if regular not in ("8h", "18h"):
+              regular = ""
+          if evento == "workflow_dispatch" and os.environ.get("VALIDAR_APENAS") == "true":
+              resultado(False, "Execução manual sem autorização de publicação.")
+          if evento == "workflow_dispatch" and not regular and os.environ.get("PUBLICAR_EXTRA") != "true":
               resultado(False, "Execução manual sem autorização de publicação.")
           if evento not in ("schedule", "push", "workflow_dispatch"):
               resultado(False, "Evento não autorizado.")
@@ -135,11 +148,25 @@ jobs:
           inicio = datetime.fromisoformat(criada.replace("Z", "+00:00")).astimezone(fuso)
           dia = inicio.date()
           agora = datetime.now(fuso)
+          if regular:
+              # Disparo forçado da edição regular: mesma legenda do agendamento, então
+              # um agendamento atrasado que chegue depois não publica de novo.
+              hora = int(regular[:-1])
+              alvo = inicio.replace(hour=hora, minute=0, second=0, microsecond=0)
+              espera = (alvo - agora).total_seconds()
+              if espera > 14400:
+                  resultado(False, "Edição regular forçada cedo demais (mais de 4h antes do horário).")
+              if espera > 0:
+                  time.sleep(espera)
+              resultado(True, f"Edição das {hora}h forçada manualmente.", f"edição das {hora}h", alvo.isoformat())
           if evento == "workflow_dispatch":
               resultado(True, "Edição extraordinária autorizada manualmente, sem limite de horário.", f"edição extraordinária {inicio:%H:%M} · {os.environ['GITHUB_RUN_ID']}", inicio.isoformat())
           if evento == "push":
               resultado(False, "Push de código: validar a conta sem publicar.")
-          hora = {"0 5 * * *": 8, "0 6 * * *": 8, "0 15 * * *": 18, "0 16 * * *": 18}.get(os.environ.get("HORARIO"))
+          try:
+              hora = 8 if int(os.environ.get("HORARIO", "").split()[1]) < 12 else 18
+          except (IndexError, ValueError):
+              hora = None
           if hora is None:
               resultado(False, "Agendamento não reconhecido.")
           alvo = inicio.replace(hour=hora, minute=0, second=0, microsecond=0)
