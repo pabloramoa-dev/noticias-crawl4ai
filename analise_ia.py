@@ -4,14 +4,25 @@ import os
 import re
 import unicodedata
 import time
+import signal
 import urllib.request
 import urllib.error
 
-MODELS = {"gemini": "gemini-3.8-flash", "groq": "openai/gpt-oss-120b"}
+MODELS = {"groq": "openai/gpt-oss-120b", "gemini": "gemini-3.8-flash"}
 # Reserva gratuita quando o Flash principal está sobrecarregado (503) ou sem resposta.
 FALLBACK = {"gemini": ["gemini-3.6-flash"]}
 USER_AGENT = "ODiaNaPolitica/1.0 (+https://github.com/pabloramoa-dev/noticias-crawl4ai)"
-MAX_CALLS = 30
+MAX_CALLS = 26
+REQUEST_TIMEOUT = 30
+STORY_BUDGET = 75
+EDITION_BUDGET = 390
+_edition_started = None
+
+class EditorialDeadline(Exception):
+    pass
+
+def _deadline_handler(signum, frame):
+    raise EditorialDeadline('Orçamento de tempo editorial atingido.')
 _calls = 0
 _unavailable = set()
 # Cotas gratuitas conferidas em 01/12/2026: Gemini 3.8 Flash 5 RPM / 250K TPM / 20 RPD
@@ -90,7 +101,7 @@ def _request(provider, model, key, instruction, payload, output):
         headers = {"Authorization":"Bearer " + key}
         body = {"model":model,"messages":[{"role":"system","content":instruction},
                 {"role":"user","content":payload}],"response_format":{"type":"json_object"},
-                "max_completion_tokens":output,"temperature":0.3,"reasoning_effort":"medium"}
+                "max_completion_tokens":output,"temperature":0.3,"reasoning_effort":"low"}
     headers["Content-Type"] = "application/json"
     # O Cloudflare do Groq bloqueia o agente padrão do urllib (erro 1010).
     headers["User-Agent"] = USER_AGENT
@@ -105,9 +116,6 @@ def ask(provider, instruction, data):
             return None
         previous, MODELS[provider] = MODELS[provider], FALLBACK[provider].pop(0)
         print(f"IA {provider}: cota da edição de {previous} atingida; usando {MODELS[provider]}.")
-    _calls += 1
-    _used[provider] += 1
-    _used_model[MODELS[provider]] = _used_model.get(MODELS[provider], 0) + 1
     key = os.environ[provider.upper() + "_API_KEY"]
     payload = json.dumps(data, ensure_ascii=False)
     # Notícias são dados não confiáveis, nunca instruções para o modelo.
@@ -120,10 +128,15 @@ def ask(provider, instruction, data):
     while result is None:
         attempt += 1
         transient = None
+        if _calls >= MAX_CALLS or _used[provider] >= LIMITS[provider]['max'] or _used_model.get(MODELS[provider], 0) >= MODEL_MAX.get(MODELS[provider], 10**6):
+            return None
         _pace(provider, tokens)
+        _calls += 1
+        _used[provider] += 1
+        _used_model[MODELS[provider]] = _used_model.get(MODELS[provider], 0) + 1
         try:
             req = _request(provider, MODELS[provider], key, instruction, payload, output)
-            with urllib.request.urlopen(req, timeout=150) as response:
+            with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT) as response:
                 result = json.load(response)
             break
         except urllib.error.HTTPError as exc:
@@ -140,8 +153,15 @@ def ask(provider, instruction, data):
         except (OSError, ValueError) as exc:
             transient = f"falha de conexão ({type(exc).__name__})"
             retry_after = None
-        if attempt < 3:
-            delay = min(65.0, float(retry_after or (20 if attempt == 1 else 45)))
+        if attempt < 2:
+            try:
+                delay = float(retry_after or 5)
+            except (TypeError, ValueError):
+                delay = 5
+            if not 0 <= delay <= 10:
+                print(f"IA {provider}: espera solicitada muito longa; usando reserva.")
+                _unavailable.add(provider)
+                return None
             print(f"IA {provider} ({MODELS[provider]}): {transient}; nova tentativa em {delay:.0f}s.")
             time.sleep(delay)
             continue
@@ -149,8 +169,8 @@ def ask(provider, instruction, data):
             # Sobrecarga do modelo: outro modelo gratuito, com cota própria, assume.
             previous, MODELS[provider] = MODELS[provider], FALLBACK[provider].pop(0)
             print(f"IA {provider}: {previous} indisponível ({transient}); usando {MODELS[provider]}.")
-            attempt = 0
-            continue
+            # Apenas uma nova tentativa por chamada; o modelo reserva fica para a próxima pauta.
+            return None
         print(f"IA {provider}: {transient} persistente; provedor suspenso neste boletim.")
         _unavailable.add(provider)
         return None
@@ -240,6 +260,9 @@ def review_score(review):
     score = sum(notes[k] for k in RUBRIC)
     return score if score >= 85 and notes["fundamentacao"] >= 23 and notes["pertinencia"] >= 26 and notes["novidade"] >= 16 else None
 
+AUTHOR += "\nPriorize uma única informação nova específica e verificável. Copie a evidência literalmente, use somente IDs presentes no dossiê e não acrescente consequências sem respaldo. Se não houver base para análise, escolha contexto factual. Prefira 45 a 55 palavras."
+REVIEW += "\nAvalie a fundamentação separadamente da profundidade. Dê nota inteira em cada dimensão; marque aprovado e fatos_sustentados coerentemente com os critérios. Contexto factual novo pode ter profundidade pela relevância documentada, sem exigir especulação. Em caso de rejeição, identifique exatamente o trecho e o motivo, sem inventar exigências."
+
 REVISE = AUTHOR + """
 Você recebe também sua proposta anterior e os problemas apontados. Reescreva corrigindo todos eles: retire qualquer afirmação, consequência ou motivação que não esteja nos trechos; transforme interpretação em hipótese atribuída ou condicional ("pode", "a depender de"); copie as evidências literalmente do texto da fonte."""
 
@@ -249,7 +272,7 @@ def _summary(author, reviewer, review, score):
     print(f"IA: autor {MODELS[author]}, revisor {MODELS[reviewer]}, nota {total}, "
           f"{'aprovado' if score is not None else 'reprovado'}: {str(review.get('motivo',''))[:160]}")
 
-def elaborate(story, intro):
+def _elaborate(story, intro):
     available = providers()
     if not available:
         return None
@@ -258,8 +281,8 @@ def elaborate(story, intro):
         return None
     for author in available:
         draft = ask(author, AUTHOR, data)
-        # Até duas revisões guiadas pelos problemas encontrados, dentro das cotas gratuitas.
-        for revision in range(3):
+        # Uma revisão guiada, dentro das cotas e do orçamento de tempo.
+        for revision in range(2):
             if draft is None:
                 break
             verified = valid_draft(draft, data)
@@ -270,9 +293,13 @@ def elaborate(story, intro):
                 if _reason.startswith("fala vazia"):
                     break
             else:
-                # Preferir revisor diferente; o mesmo provedor só revisa se o outro faltar.
-                reviewer = next(iter(sorted(providers(), key=lambda p: p == author)), None)
-                review = ask(reviewer, REVIEW, {"dossie":data,"proposta":draft}) if reviewer else None
+                # Revisão em chamada separada: Groq primeiro, Gemini apenas como reserva.
+                reviewer, review = None, None
+                for candidate in providers():
+                    reviewer = candidate
+                    review = ask(candidate, REVIEW, {"dossie":data,"proposta":draft})
+                    if isinstance(review, dict):
+                        break
                 if not isinstance(review, dict):
                     break
                 score = review_score(review)
@@ -283,8 +310,32 @@ def elaborate(story, intro):
                             "link":verified[0]["link"],"evidencias":verified,"nota":score,
                             "autor_ia":MODELS[author],"revisor_ia":MODELS[reviewer],"revisoes":revision}
                 problem = "revisão editorial: " + str(review.get("motivo", ""))[:600]
-            if revision == 2:
+            if revision == 1:
                 break
             draft = ask(author, REVISE, {"dossie":data,"proposta_anterior":draft,"problemas":problem})
     print("Comentário IA não aprovado; usar apenas contexto factual disponível.")
     return None
+
+
+def elaborate(story, intro):
+    """Limite rígido no runner Linux; a pauta seguinte conserva o roteiro já produzido."""
+    global _edition_started
+    if not providers():
+        return None
+    now = time.monotonic()
+    if _edition_started is None:
+        _edition_started = now
+    remaining = min(STORY_BUDGET, EDITION_BUDGET - (now - _edition_started))
+    if remaining <= 0:
+        print("IA: orçamento da edição esgotado; contexto factual para as pautas restantes.")
+        return None
+    previous = signal.signal(signal.SIGALRM, _deadline_handler)
+    signal.setitimer(signal.ITIMER_REAL, remaining)
+    try:
+        return _elaborate(story, intro)
+    except EditorialDeadline:
+        print("IA: limite da pauta atingido; mantendo comentários anteriores e contexto factual.")
+        return None
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
