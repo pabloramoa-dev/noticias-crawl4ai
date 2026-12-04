@@ -304,18 +304,53 @@ def diverse(ranked, limit, corpus=()):
     def same_topic(a, b):
         score = cosine(vectors[id(a)], vectors[id(b)])
         return score >= SAME_TOPIC or (score >= .15 and rare_overlap(vectors[id(a)], vectors[id(b)], df, len(pool)) >= 3)
-    chosen, clusters = [], []
+    chosen = []
     for item in ranked:
-        # Compara também com as matérias já descartadas de cada pauta: a cobertura de um mesmo
-        # assunto muda de palavras de veículo para veículo, mas se encadeia.
-        cluster = next((c for c in clusters if any(same_event(item, x) or same_topic(item, x) for x in c)), None)
-        if cluster:
-            print(f'Pauta repetida descartada: "{item["titulo"][:90]}" (mesmo assunto de "{cluster[0]["titulo"][:60]}")')
-            cluster.append(item)
+        repeated = next((c for c in chosen if same_event(item, c) or same_topic(item, c)), None)
+        if repeated:
+            print(f'Pauta repetida descartada: "{item["titulo"][:90]}" (mesmo assunto de "{repeated["titulo"][:60]}")')
             continue
-        if len(chosen) < limit:
-            chosen.append(item)
-            clusters.append([item])
+        chosen.append(item)
+        if len(chosen) == limit:
+            break
+    return chosen
+
+GROUP_PROMPT = """Você é editor de um boletim de política. Agrupe as pautas que tratam do MESMO assunto: o mesmo julgamento, a mesma lei, a mesma votação, a mesma investigação ou o mesmo acontecimento, incluindo votos, reações, bastidores, explicações e desdobramentos dele. Pautas de assuntos diferentes ficam em grupos separados, mesmo quando envolvem o mesmo órgão (STF, Câmara, Senado) ou a mesma pessoa. Responda {"grupos":[["0","4"],["1"],["2","3"]]} usando cada id exatamente uma vez."""
+
+def ai_groups(stories):
+    """Agrupamento semântico por IA gratuita (Groq, com Gemini de reserva); None se indisponível."""
+    try:
+        import analise_ia
+    except Exception:
+        return None
+    data = {"pautas": [{"id": str(i), "titulo": s["titulo"], "resumo": s.get("resumo", "")[:220]}
+                       for i, s in enumerate(stories)]}
+    for provider in ("groq", "gemini"):
+        if provider not in analise_ia.providers():
+            continue
+        answer = analise_ia.ask(provider, GROUP_PROMPT, data)
+        groups = answer.get("grupos") if isinstance(answer, dict) else None
+        ids = [str(i) for group in groups or [] if isinstance(group, list) for i in group]
+        if groups and sorted(ids) == sorted(map(str, range(len(stories)))):
+            return [[int(i) for i in group] for group in groups if group]
+        print(f"Agrupamento por IA ({provider}) inválido; usando a comparação automática.")
+    return None
+
+def distinct(stories, limit=5):
+    """Cinco pautas de assuntos diferentes, na ordem de pontuação."""
+    groups = ai_groups(stories)
+    if not groups:
+        return stories[:limit]
+    group_of = {i: n for n, group in enumerate(groups) for i in group}
+    chosen, used = [], {}
+    for i, story in enumerate(stories):
+        if group_of[i] in used:
+            print(f'IA: pauta repetida descartada: "{story["titulo"][:90]}" (mesmo assunto de "{used[group_of[i]]["titulo"][:60]}")')
+            continue
+        used[group_of[i]] = story
+        chosen.append(story)
+        if len(chosen) == limit:
+            break
     return chosen
 
 def is_update(item, previous):
@@ -425,7 +460,8 @@ async def main():
             *(youtube(client, name, channel, topics, now) for name, channel in YOUTUBE.items()),
         )
         posts = [post for network in networks for post in network]
-    stories = rank(media, official, posts, now, history)
+    # 15 candidatas já sem repetição evidente; a IA gratuita confere o assunto e escolhe 5 diferentes.
+    stories = distinct(rank(media, official, posts, now, history, limit=15), 5)
     report = {"coleta": now.isoformat(), "noticias": stories, "saude_fontes": health, "total_fontes": len(sources), "total_candidatas": len(media), "sinais_sociais": len(posts)}
     Path("boletim.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     for item in stories:
