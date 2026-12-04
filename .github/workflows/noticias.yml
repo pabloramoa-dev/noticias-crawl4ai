@@ -47,6 +47,12 @@ jobs:
           restore-keys: |
             editorial-
       - run: python coleta.py
+        env:
+          # Só para agrupar manchetes do mesmo assunto (1 chamada gratuita por edição).
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GEMINI_FREE_TIER_CONFIRMED: ${{ vars.GEMINI_FREE_TIER_CONFIRMED }}
+          GROQ_FREE_TIER_CONFIRMED: ${{ vars.GROQ_FREE_TIER_CONFIRMED }}
       - name: Elaborar e revisar comentários com IA
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
