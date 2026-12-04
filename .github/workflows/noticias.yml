@@ -244,7 +244,10 @@ jobs:
         run: |
           test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .visibility)" = public
           tag="ig-edicao-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          gh release create "$tag" edicao/output/o-dia-na-politica.mp4 edicao/output/capa-edicao.jpg --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "$tag" --notes "Arquivo temporário para ingestão da Meta."
+          # Mesmo formato dos canais de previsão, que publicam sem erro. Com --target/--prerelease
+          # a criação foi recusada (HTTP 403) em 04/12; tenta as duas formas antes de falhar.
+          gh release create "$tag" edicao/output/o-dia-na-politica.mp4 edicao/output/capa-edicao.jpg --repo "$GITHUB_REPOSITORY" --title "$tag" --notes "Arquivo temporário para ingestão da Meta." \
+            || gh release create "$tag" edicao/output/o-dia-na-politica.mp4 edicao/output/capa-edicao.jpg --repo "$GITHUB_REPOSITORY" --target main --title "$tag" --notes "Arquivo temporário para ingestão da Meta."
           printf 'url=https://github.com/%s/releases/download/%s/o-dia-na-politica.mp4\n' "$GITHUB_REPOSITORY" "$tag" >> "$GITHUB_OUTPUT"
           printf 'cover=https://github.com/%s/releases/download/%s/capa-edicao.jpg\n' "$GITHUB_REPOSITORY" "$tag" >> "$GITHUB_OUTPUT"
       - name: Publicar Reel
