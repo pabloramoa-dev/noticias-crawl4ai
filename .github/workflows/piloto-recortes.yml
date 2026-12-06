@@ -1,4 +1,4 @@
-name: Piloto de recortes originais (sem publicar)
+name: Piloto de colagem animada (sem publicar)
 on:
   push:
     branches: [piloto-recortes-reportagens-20261206]
@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: piloto-recortes-20261206
+  group: piloto-colagem-20261206
   cancel-in-progress: false
 jobs:
   coleta:
