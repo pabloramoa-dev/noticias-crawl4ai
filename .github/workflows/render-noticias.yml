@@ -128,31 +128,7 @@ jobs:
           python -m pip install 'playwright>=1.51,<2'
           python -m playwright install --with-deps chromium
           python edicao/piloto_recortes.py
-          python - <<'RECORTES'
-          from pathlib import Path
-          p = Path('hyperframes/comunicado_dupla.py')
-          src = p.read_text()
-          pos = src.index("    nome = d.get('nome', '')", src.index('def cena_cartaz('))
-          trecho = """    arquivo = d.get('recorte')
-              if arquivo and Path(arquivo).is_file():
-                  import base64
-                  png = base64.b64encode(Path(arquivo).read_bytes()).decode('ascii')
-                  fonte = esc(d.get('fonte', ''))
-                  miolo = (
-                      C.paisagem(p['ceu'], 'ct' + cena['id'], com_sol=False)
-                      + '<div class="qd-veu"></div>'
-                      + '<div class="ct-card" style="padding:24px 28px;max-height:700px;background:#fff">'
-                      + '<div class="ct-topo">' + esc(d.get('rotulo','NOTÍCIA')) + ' • RECORTE ORIGINAL</div>'
-                      + '<div class="ct-nome" style="font-size:46px;line-height:1.1;margin:18px 0;color:#276A94">' + fonte + '</div>'
-                      + '<img alt="Manchete original" data-layout-allow-overlap="true" style="display:block;width:100%;height:440px;object-fit:contain;object-position:center;background:white" src="data:image/png;base64,' + png + '"/>'
-                      + '<div style="font-size:32px;color:#30495c;margin-top:12px">Manchete do site original • ' + fonte + '</div></div>'
-                  )
-                  return C._scene(cena, p, C.INK, miolo)
-          """
-          src = src[:pos] + trecho + src[pos:]
-          compile(src, str(p), 'exec')
-          p.write_text(src)
-          RECORTES
+          python edicao/piloto_colagem.py
           python hyperframes/comunicado_dupla.py roteiro-noticias.yaml --so-validar
       - name: Renderizar com Bia, Bira e Kokoro
         run: |
