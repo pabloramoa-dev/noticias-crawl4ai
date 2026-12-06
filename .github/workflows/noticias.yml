@@ -193,6 +193,55 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install requests PyYAML
+      - name: Preparar funções de legenda
+        run: |
+          cat > politica_legenda.py <<'PY'
+          from pathlib import Path
+          import yaml
+          import requests
+          from src.previsao.publish.instagram import _cfg, base_url
+
+          def normalizar(texto):
+              return " ".join(texto.split()).casefold()
+
+          def edicao_publicada(cabecalho, limit=25):
+              user, token, version, _ = _cfg()
+              resposta = requests.get(f"{base_url(version)}/{user}/media", params={
+                  "fields": "id,caption,timestamp", "limit": str(limit),
+                  "access_token": token,
+              }, timeout=30)
+              resposta.raise_for_status()
+              alvo = normalizar(cabecalho)
+              return any(
+                  normalizar((item.get("caption") or "").split("\n", 1)[0]) == alvo
+                  for item in resposta.json().get("data", [])
+              )
+
+          def montar_legenda(cabecalho, roteiro):
+              pautas = roteiro["metadados_editoriais"]
+              if not 1 <= len(pautas) <= 5:
+                  raise ValueError("Quantidade de pautas inválida no roteiro.")
+              linhas = []
+              for numero, pauta in enumerate(pautas, 1):
+                  titulo = " ".join(pauta["titulo"].split())
+                  fonte = " ".join(pauta["fonte"].split())
+                  if not titulo or pauta["numero"] != numero:
+                      raise ValueError("Pauta sem título ou fora de ordem.")
+                  linhas.append(f"{numero}. {titulo}" + (f" — {fonte}" if fonte else ""))
+              legenda = cabecalho + "\n\nPautas desta edição:\n" + "\n".join(linhas) + "\n\n@odianapolitica"
+              if len(legenda.encode("utf-16-le")) // 2 > 2200:
+                  raise ValueError("Legenda excede o limite; revisar manchetes sem omitir pautas.")
+              return legenda
+
+          if __name__ == "__main__":
+              roteiro = yaml.safe_load(Path("edicao/roteiro-noticias.yaml").read_text(encoding="utf-8"))
+              arquivo = Path("legenda-instagram.txt")
+              cabecalho = arquivo.read_text(encoding="utf-8").strip() if arquivo.exists() else "Pauta Política do Dia | Teste"
+              legenda = montar_legenda(cabecalho, roteiro)
+              arquivo.write_text(legenda, encoding="utf-8")
+              print(legenda)
+          PY
+          python -m py_compile politica_legenda.py
       - name: Verificar conta e edição
         id: destino
         env:
@@ -209,7 +258,8 @@ jobs:
           from pathlib import Path
           from zoneinfo import ZoneInfo
           import requests
-          from src.previsao.publish.instagram import verify_destination, already_published_caption
+          from src.previsao.publish.instagram import verify_destination
+          from politica_legenda import edicao_publicada
 
           try:
               verify_destination()
@@ -219,8 +269,8 @@ jobs:
                   raise SystemExit(0)
               alvo = datetime.fromisoformat(os.environ["ALVO"])
               edicao = os.environ["EDICAO"]
-              legenda = f"Pauta Política do Dia | {alvo:%d/%m/%Y} | {edicao}\n\nNotícias e comentários da edição. @odianapolitica"
-              if already_published_caption(legenda):
+              legenda = f"Pauta Política do Dia | {alvo:%d/%m/%Y} | {edicao}"
+              if edicao_publicada(legenda):
                   print("Esta edição já está publicada.")
                   raise SystemExit(0)
               Path("legenda-instagram.txt").write_text(legenda, encoding="utf-8")
@@ -234,10 +284,13 @@ jobs:
               raise SystemExit("Secrets ausentes ou credenciais sem acesso ao @odianapolitica.") from None
           PY
       - uses: actions/download-artifact@v4
-        if: steps.trava.outputs.liberado == 'true' && steps.destino.outputs.publicar == 'true'
+        if: (steps.trava.outputs.liberado == 'true' && steps.destino.outputs.publicar == 'true') || github.event_name == 'push'
         with:
           name: o-dia-na-politica
           path: edicao
+      - name: Montar legenda com as pautas do vídeo renderizado
+        if: (steps.trava.outputs.liberado == 'true' && steps.destino.outputs.publicar == 'true') || github.event_name == 'push'
+        run: python politica_legenda.py
       - name: Disponibilizar MP4 para a Meta
         if: steps.trava.outputs.liberado == 'true' && steps.destino.outputs.publicar == 'true'
         id: media
@@ -265,14 +318,15 @@ jobs:
           from pathlib import Path
           import requests
           from src.previsao.publish.instagram import (
-              already_published_caption, create_reel, publish, verify_destination, wait_ready,
+              create_reel, publish, verify_destination, wait_ready,
           )
+          from politica_legenda import edicao_publicada
 
           legenda = Path("legenda-instagram.txt").read_text(encoding="utf-8")
           etapa = "verificação"
           try:
               verify_destination()
-              if already_published_caption(legenda):
+              if edicao_publicada(legenda.split("\n", 1)[0]):
                   raise SystemExit(0)
               etapa = "criação e processamento do Reel"
               container = create_reel(os.environ["VIDEO_URL"], legenda)
