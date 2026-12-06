@@ -6,7 +6,7 @@ permissions:
 jobs:
   render:
     runs-on: ubuntu-latest
-    timeout-minutes: 22
+    timeout-minutes: 32
     env:
       HYPERFRAMES_NO_TELEMETRY: '1'
       DO_NOT_TRACK: '1'
@@ -125,6 +125,23 @@ jobs:
           dupla.write_text(src)
           ESTUDIO
           cp edicao/roteiro-noticias.yaml roteiro-noticias.yaml
+          # Colagem aprovada: capturas reais com reserva para portais indisponíveis.
+          cp roteiro-noticias.yaml roteiro-sem-recortes.yaml
+          cp hyperframes/comunicado_dupla.py comunicado-sem-colagem.py
+          mkdir -p output/recortes
+          if python -m pip install 'playwright>=1.51,<2' && python -m playwright install --with-deps chromium; then
+            if ! timeout --kill-after=10s 5m python edicao/recortes_reportagens.py; then
+              echo "::warning::Captura indisponível; usando fichas jornalísticas originais."
+              cp roteiro-sem-recortes.yaml roteiro-noticias.yaml
+            fi
+          else
+            echo "::warning::Chromium indisponível; usando fichas jornalísticas originais."
+          fi
+          if ! python edicao/colagem_reportagens.py; then
+            echo "::warning::Colagem indisponível; restaurando renderizador original."
+            cp comunicado-sem-colagem.py hyperframes/comunicado_dupla.py
+            cp roteiro-sem-recortes.yaml roteiro-noticias.yaml
+          fi
           python hyperframes/comunicado_dupla.py roteiro-noticias.yaml --so-validar
       - name: Renderizar com Bia, Bira e Kokoro
         run: |
@@ -140,6 +157,7 @@ jobs:
             output/o-dia-na-politica.mp4
             output/capa-edicao.jpg
             output/metadados-video.json
+            output/recortes/
             roteiro-noticias.yaml
           if-no-files-found: error
           retention-days: 7
