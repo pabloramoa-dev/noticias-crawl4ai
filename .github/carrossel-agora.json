@@ -1,0 +1,39 @@
+{
+  "data": "2026-12-05",
+  "modelo": "OS NÚMEROS NÃO MENTEM",
+  "titulo": "PIB caiu 0,4%: o que os números de dezembro revelam?",
+  "tema": "PIB recua 0,4% no terceiro trimestre de 2026",
+  "slides": [
+    {
+      "titulo": "O TRIMESTRE NO VERMELHO",
+      "texto": "A produção econômica brasileira diminuiu 0,4% entre o segundo e o terceiro trimestre de 2026, após ajuste sazonal.",
+      "fonte": 0
+    },
+    {
+      "titulo": "MAS HÁ OUTRO NÚMERO",
+      "texto": "Em relação ao terceiro trimestre de 2025, a economia cresceu 1,1%. As duas comparações medem períodos diferentes.",
+      "fonte": 0
+    },
+    {
+      "titulo": "SERVIÇOS EM QUEDA",
+      "texto": "O setor de serviços registrou retração de 0,4% frente ao trimestre anterior e foi a principal influência negativa no resultado.",
+      "fonte": 1
+    },
+    {
+      "titulo": "E O ANO COMO UM TODO?",
+      "texto": "De janeiro a setembro de 2026, o PIB ainda acumula crescimento de 1,9%. A queda trimestral não equivale a uma retração anual.",
+      "fonte": 1
+    }
+  ],
+  "pergunta": "Qual medida econômica você considera prioritária para o país em 2027?",
+  "fontes": [
+    {
+      "nome": "Ministério da Fazenda / IBGE",
+      "url": "https://www.gov.br/fazenda/pt-br/central-de-conteudo/publicacoes/conjuntura-economica/atividade-economica/2026/informativo-pib-set2026.html"
+    },
+    {
+      "nome": "Agência Brasil / IBGE, 2 de dezembro",
+      "url": "https://agenciabrasil.ebc.com.br/economia/noticia/2026-12/economia-brasileira-recua-04-no-terceiro-trimestre-mostra-ibge"
+    }
+  ]
+}
