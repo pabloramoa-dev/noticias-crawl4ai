@@ -62,9 +62,18 @@ async def run():
                 # Only the published headline is reproduced, not the article body or an unlicensed photo.
                 if file.stat().st_size < 1000:
                     raise ValueError("captura vazia")
+                data_site = await page.locator('meta[property="article:published_time"], meta[itemprop="datePublished"]').first.get_attribute("content", timeout=1200) if await page.locator('meta[property="article:published_time"], meta[itemprop="datePublished"]').count() else None
+                data_exibida = ""
+                if data_site:
+                    from datetime import datetime
+                    try:
+                        data_exibida = datetime.fromisoformat(data_site.replace("Z","+00:00")).strftime("%d/%m/%Y")
+                    except ValueError:
+                        pass
                 for f in data["falas"]:
                     if f.get("quem") == "bia" and str(f.get("rotulo", "")).startswith(f"{i}/"):
                         f["recorte"] = str(file.resolve())
+                        f["data_recorte"] = data_exibida
                 info.update(status="capturado", arquivo=file.name, titulo_site=atual)
             except Exception as e:
                 info["motivo"] = str(e)[:300]
