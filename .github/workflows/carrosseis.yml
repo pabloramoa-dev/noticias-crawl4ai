@@ -18,6 +18,10 @@ on:
   push:
     branches: [main]
     paths: ['.github/carrossel-agora.json']
+  # Disparo pontual pelo cron-job.org: o schedule chegou às 23h48, 01h42 e
+  # 04h56 e o carrossel das 20h era recusado por estar fora da janela.
+  repository_dispatch:
+    types: [carrossel_10, carrossel_13, carrossel_20]
 permissions:
   contents: write
 concurrency:
@@ -52,11 +56,20 @@ jobs:
         env:
           EVENTO: ${{ github.event_name }}
           CRON: ${{ github.event.schedule }}
+          ACAO: ${{ github.event.action }}
           SLOT: ${{ inputs.horario }}
           PUBLICAR: ${{ inputs.publicar }}
         run: |
           if [ "$EVENTO" = push ]; then
             python carrossel.py --slot 20 --curado .github/carrossel-agora.json --publicar
+          elif [ "$EVENTO" = repository_dispatch ]; then
+            case "$ACAO" in
+              carrossel_10) SLOT=10 ;;
+              carrossel_13) SLOT=13 ;;
+              carrossel_20) SLOT=20 ;;
+              *) exit 1 ;;
+            esac
+            python carrossel.py --slot "$SLOT" --publicar
           elif [ "$EVENTO" = schedule ]; then
             case "$CRON" in
               '0 13 * * *') SLOT=10 ;;
