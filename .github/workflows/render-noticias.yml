@@ -5,11 +5,10 @@ permissions:
   contents: read
 jobs:
   render:
-    env:
-      PYTHONPATH: ${{ github.workspace }}/edicao
     runs-on: ubuntu-latest
     timeout-minutes: 32
     env:
+      PYTHONPATH: ${{ github.workspace }}/edicao
       HYPERFRAMES_NO_TELEMETRY: '1'
       DO_NOT_TRACK: '1'
       PREVISAO_HF_WORKERS: '4'

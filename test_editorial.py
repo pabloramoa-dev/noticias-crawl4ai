@@ -364,3 +364,24 @@ class WorkflowDiarioTests(unittest.TestCase):
         self.assertNotEqual(titulo(),"Linha do tempo")
         contexto["evidencia"] += " Vigência em 1 de janeiro de 2026."
         self.assertEqual(titulo(),"Linha do tempo")
+
+    def test_workflows_sem_chaves_yaml_duplicadas(self):
+        import yaml
+        from pathlib import Path
+
+        class LoaderSemDuplicatas(yaml.BaseLoader):
+            pass
+
+        def construir(loader, node):
+            data = {}
+            for kn, vn in node.value:
+                key = loader.construct_object(kn)
+                if key in data:
+                    raise ValueError(f"chave repetida: {key} na linha {kn.start_mark.line + 1}")
+                data[key] = loader.construct_object(vn)
+            return data
+
+        LoaderSemDuplicatas.add_constructor("tag:yaml.org,2002:map", construir)
+        for p in (Path(__file__).with_name(".github")/"workflows").glob("*.yml"):
+            with self.subTest(p=p.name):
+                yaml.load(p.read_text(encoding="utf-8"), Loader=LoaderSemDuplicatas)
