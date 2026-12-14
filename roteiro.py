@@ -159,7 +159,7 @@ def build(report):
             intro = " ".join(part for part in (headline, hook_phrase, attribution) if part)
             comment = dict(fala=factual, fonte=source,
                            link=story["link"], tipo="resumo factual", evidencia=factual)
-        lines.append(dict(cena="abertura" if index==1 else "cartaz", quem="bia", rotulo="NOTÍCIA DO DIA", nome=title, fonte=source, detalhe=hook_phrase or "Informação", fala=intro, legenda=intro))
+        lines.append(dict(cena="abertura" if index==1 else "cartaz", quem="bia", pauta_numero=index, rotulo="NOTÍCIA DO DIA", nome=title, fonte=source, detalhe=hook_phrase or "Informação", fala=intro, legenda=intro))
         if comment:
             lines.append(dict(cena="cartaz", quem="bira", rotulo="ANÁLISE" if comment.get("tipo") == "analise IA" else "CONTEXTO", nome=title, fonte=comment["fonte"], fala=comment["fala"], legenda=comment["fala"]))
         metadata.append(dict(numero=index,gancho=hook["id"],frase=hook_phrase,titulo=title,fonte=source,link=story["link"],contexto_bira=comment, motivo_sem_contexto=None if comment else "sem informação adicional verificável"))

@@ -119,6 +119,13 @@ jobs:
                        'box-shadow: 0 16px 0 #10202e':'box-shadow: 0 10px 0 #9BB7CE',
                        "('onde', 'ONDE')":"('fonte', 'FONTE')", 'else 80\n    miolo': 'else 64 if len(nome) > 62 else 80\n    miolo'}.items():
               src = src.replace(a,b)
+          # Uma notícia sem contexto adicional verificável tem abertura e CTA.
+          # O motor compartilhado continua intacto nos demais canais.
+          minimo_antigo = "    if len(falas) < 3:\n        raise RoteiroInvalido('são necessárias pelo menos 3 falas (abertura, conteúdo e CTA)')"
+          minimo_diario = "    if len(falas) < 2:\n        raise RoteiroInvalido('são necessárias a abertura e o CTA')"
+          if src.count(minimo_antigo) != 1:
+              raise RuntimeError("Verificador de roteiro compartilhado mudou")
+          src = src.replace(minimo_antigo, minimo_diario, 1)
           # Primeira cena mostra a mesma ficha jornalística, sem mascote de previsão.
           src = src.replace("C.FAB['abertura'] = cena_abertura_comunicado", "C.FAB['abertura'] = cena_cartaz")
           compile(src, str(dupla), 'exec')

@@ -11,7 +11,6 @@ from playwright.async_api import async_playwright
 
 ROOT = Path.cwd()
 OUT = ROOT / "output" / "recortes"
-OUT.mkdir(parents=True, exist_ok=True)
 ROTEIRO = ROOT / "roteiro-noticias.yaml"
 UA = "PautaPoliticaDoDia/1.0"
 def allowed(url):
@@ -32,7 +31,22 @@ def allowed(url):
     except Exception:
         return False
 
+def anexar_recorte(falas, numero, arquivo, data_exibida):
+    """O vínculo da captura não depende do título que aparece na tela."""
+    for fala in falas:
+        if (fala.get("quem") != "bia" or fala.get("cena") not in ("abertura", "cartaz")):
+            continue
+        pauta = fala.get("pauta_numero")
+        if pauta != numero and not (pauta is None and str(fala.get("rotulo", "")).startswith(f"{numero}/")):
+            continue
+        fala["recorte"] = str(arquivo.resolve())
+        fala["data_recorte"] = data_exibida
+        return True
+    return False
+
+
 async def run():
+    OUT.mkdir(parents=True, exist_ok=True)
     data = yaml.safe_load(ROTEIRO.read_text(encoding="utf-8"))
     results = []
     async with async_playwright() as pw:
@@ -70,10 +84,8 @@ async def run():
                         data_exibida = datetime.fromisoformat(data_site.replace("Z","+00:00")).strftime("%d/%m/%Y")
                     except ValueError:
                         pass
-                for f in data["falas"]:
-                    if f.get("quem") == "bia" and str(f.get("rotulo", "")).startswith(f"{i}/"):
-                        f["recorte"] = str(file.resolve())
-                        f["data_recorte"] = data_exibida
+                if not anexar_recorte(data["falas"], i, file, data_exibida):
+                    raise ValueError("captura sem cena de abertura correspondente")
                 info.update(status="capturado", arquivo=file.name, titulo_site=atual)
             except Exception as e:
                 info["motivo"] = str(e)[:300]

@@ -318,3 +318,17 @@ class WorkflowDiarioTests(unittest.TestCase):
         with patch("requests.get") as get:
             get.return_value.json.return_value={"data":[{"caption":"Pauta Política do Dia | 13/12/2026 | edição das 18h"}]}
             self.assertFalse(ns["edicao_publicada"](caption))
+
+    def test_recorte_do_portal_e_ligado_a_abertura_da_noticia_unica(self):
+        from pathlib import Path
+        from recortes_reportagens import anexar_recorte
+        report = {"coleta": "2026-12-14T18:00:00Z", "noticias": [
+            {"titulo":"Câmara publica proposta de orçamento", "resumo":"Câmara publica proposta de orçamento",
+             "fonte":"Agência Câmara", "link":"https://example.org/orcamento"}]}
+        intro, cta = build(report)["falas"]
+        self.assertEqual(intro["rotulo"], "NOTÍCIA DO DIA")
+        self.assertTrue(anexar_recorte([intro, cta],1,Path("/tmp/pauta-1.png"),"14/12/2026"))
+        self.assertEqual(intro["recorte"],"/tmp/pauta-1.png")
+        self.assertEqual(intro["data_recorte"],"14/12/2026")
+        self.assertNotIn("recorte",cta)
+        self.assertFalse(anexar_recorte([intro, cta],2,Path("/tmp/pauta-2.png"),"14/12/2026"))

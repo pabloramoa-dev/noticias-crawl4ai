@@ -16,7 +16,7 @@ on:
     types: [edicao_regular]
   push:
     branches: [main]
-    paths: [coleta.py, roteiro.py, analise_ia.py, fontes.json, ganchos.json, test_editorial.py, .github/workflows/noticias.yml, .github/workflows/render-noticias.yml, .github/workflows/carrosseis.yml]
+    paths: [coleta.py, roteiro.py, recortes_reportagens.py, colagem_reportagens.py, analise_ia.py, fontes.json, ganchos.json, test_editorial.py, .github/workflows/noticias.yml, .github/workflows/render-noticias.yml, .github/workflows/carrosseis.yml]
   schedule:
     # Reserva do disparo externo, sem edição matinal.
     - cron: '47 15 * * *'
