@@ -2,49 +2,48 @@ name: Coletar notícias e renderizar edição
 on:
   workflow_dispatch:
     inputs:
-      publicar_extraordinaria:
-        description: "Gerar notícias atualizadas e publicar edição extraordinária imediatamente"
-        type: boolean
-        default: false
       validar_instagram:
         description: "Validar credenciais do Instagram sem publicar"
         type: boolean
         default: false
       edicao_regular:
-        description: "Forçar a edição regular do dia (8h ou 18h) quando o agendamento do GitHub atrasar"
+        description: "Recuperar a única edição das 18h; nenhuma gera só prévia"
         type: choice
-        options: [nenhuma, 8h, 18h]
+        options: [nenhuma, 18h]
         default: nenhuma
-  # Disparo na hora exata pelo cron-job.org (5h → edição das 8h; 15h → edição das 18h),
-  # com client_payload {"edicao": "8h" | "18h"}; qualquer outro valor só testa o acesso.
+  # Conserva o disparo externo das 18h; o payload legado 8h é ignorado.
   repository_dispatch:
     types: [edicao_regular]
   push:
     branches: [main]
-    paths: [coleta.py, roteiro.py, analise_ia.py, fontes.json, ganchos.json, test_editorial.py, .github/workflows/noticias.yml, .github/workflows/render-noticias.yml]
+    paths: [coleta.py, roteiro.py, analise_ia.py, fontes.json, ganchos.json, test_editorial.py, .github/workflows/noticias.yml, .github/workflows/render-noticias.yml, .github/workflows/carrosseis.yml]
   schedule:
-    # Publicação às 8h e às 18h. O GitHub atrasa (e às vezes descarta) agendamentos na hora
-    # cheia, quando a fila é maior; por isso dois gatilhos por edição, em minutos quebrados,
-    # com horas de antecedência. A legenda da edição impede publicar duas vezes.
-    - cron: '13 5 * * *'
-      timezone: 'America/Sao_Paulo'
-    - cron: '47 5 * * *'
-      timezone: 'America/Sao_Paulo'
-    - cron: '13 15 * * *'
-      timezone: 'America/Sao_Paulo'
+    # Reserva do disparo externo, sem edição matinal.
     - cron: '47 15 * * *'
       timezone: 'America/Sao_Paulo'
 
 permissions:
   contents: read
 concurrency:
-  # Push de código só valida; em fila separada, nunca cancela uma edição agendada pendente.
-  group: noticias-${{ github.event_name == 'push' && 'codigo' || 'edicao' }}
+  # Prévia e testes não disputam a fila de produção.
+  group: noticias-${{ github.event_name == 'push' && 'codigo' || (github.event_name == 'repository_dispatch' && github.event.client_payload.edicao != '18h') && 'ignorado' || (github.event_name == 'workflow_dispatch' && inputs.edicao_regular != '18h') && 'previa' || 'edicao' }}
   cancel-in-progress: false
+  queue: max
 
 jobs:
+  testes:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'crawl4ai==0.9.6' 'feedparser==6.0.12' 'python-dateutil==2.9.0.post0' 'httpx>=0.28,<1' 'beautifulsoup4>=4.13,<5' PyYAML
+      - run: python -m unittest -v test_editorial
+
   coleta:
-    if: ${{ (github.event_name != 'workflow_dispatch' || !inputs.validar_instagram) && (github.event_name != 'repository_dispatch' || github.event.client_payload.edicao == '8h' || github.event.client_payload.edicao == '18h') }}
+    if: ${{ (github.event_name == 'workflow_dispatch' && !inputs.validar_instagram) || github.event_name == 'schedule' || (github.event_name == 'repository_dispatch' && github.event.client_payload.edicao == '18h') }}
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:
@@ -64,12 +63,6 @@ jobs:
           restore-keys: |
             editorial-
       - run: python coleta.py
-        env:
-          # Só para agrupar manchetes do mesmo assunto (1 chamada gratuita por edição).
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-          GEMINI_FREE_TIER_CONFIRMED: ${{ vars.GEMINI_FREE_TIER_CONFIRMED }}
-          GROQ_FREE_TIER_CONFIRMED: ${{ vars.GROQ_FREE_TIER_CONFIRMED }}
       - name: Elaborar e revisar comentários com IA
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -85,7 +78,7 @@ jobs:
           fi
           test -s roteiro-noticias.yaml
       - uses: actions/cache/save@v4
-        if: github.event_name == 'schedule'
+        if: github.event_name == 'schedule' || github.event_name == 'repository_dispatch' && github.event.client_payload.edicao == '18h'
         with:
           path: .editorial
           key: editorial-${{ github.run_id }}
@@ -104,7 +97,7 @@ jobs:
 
   instagram:
     needs: render
-    if: ${{ !cancelled() && ((needs.render.result == 'success' && (github.event_name == 'schedule' || github.event_name == 'repository_dispatch' || (github.event_name == 'workflow_dispatch' && (inputs.publicar_extraordinaria || inputs.edicao_regular == '8h' || inputs.edicao_regular == '18h') && !inputs.validar_instagram) || github.event_name == 'push')) || (github.event_name == 'workflow_dispatch' && inputs.validar_instagram)) }}
+    if: ${{ !cancelled() && ((needs.render.result == 'success' && (github.event_name == 'schedule' || (github.event_name == 'repository_dispatch' && github.event.client_payload.edicao == '18h') || (github.event_name == 'workflow_dispatch' && inputs.edicao_regular == '18h' && !inputs.validar_instagram))) || (github.event_name == 'workflow_dispatch' && inputs.validar_instagram)) }}
     runs-on: ubuntu-latest
     timeout-minutes: 275
     permissions:
@@ -114,75 +107,50 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       EXPECTED_IG_USERNAME: odianapolitica
       HORARIO: ${{ github.event.schedule }}
-      PUBLICAR_EXTRA: ${{ inputs.publicar_extraordinaria }}
       VALIDAR_APENAS: ${{ inputs.validar_instagram }}
       EDICAO_REGULAR: ${{ inputs.edicao_regular || github.event.client_payload.edicao }}
     steps:
-      - name: Autorizar publicação regular ou extraordinária
+      - name: Autorizar somente a edição diária das 18h
         id: trava
         run: |
           python3 - <<'PY'
           import os, subprocess, time
-          from datetime import datetime, timezone
+          from datetime import datetime
           from zoneinfo import ZoneInfo
 
-          def resultado(liberado, motivo, edicao="", alvo=""):
+          def resultado(liberado, motivo, alvo=""):
               print(motivo)
               with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as saida:
                   saida.write("liberado=" + ("true" if liberado else "false") + "\n")
-                  saida.write("edicao=" + edicao + "\n")
                   saida.write("alvo=" + alvo + "\n")
               raise SystemExit(0)
 
           fuso = ZoneInfo("America/Sao_Paulo")
           evento = os.environ.get("GITHUB_EVENT_NAME")
-          regular = os.environ.get("EDICAO_REGULAR") if evento in ("workflow_dispatch", "repository_dispatch") else ""
-          if regular not in ("8h", "18h"):
-              regular = ""
-          if evento == "workflow_dispatch" and os.environ.get("VALIDAR_APENAS") == "true":
-              resultado(False, "Execução manual sem autorização de publicação.")
-          if evento == "workflow_dispatch" and not regular and os.environ.get("PUBLICAR_EXTRA") != "true":
-              resultado(False, "Execução manual sem autorização de publicação.")
-          if evento not in ("schedule", "push", "workflow_dispatch") and not regular:
-              resultado(False, "Evento não autorizado.")
+          if evento == "schedule":
+              autorizado = os.environ.get("HORARIO") == "47 15 * * *"
+          else:
+              autorizado = (evento in ("workflow_dispatch", "repository_dispatch")
+                            and os.environ.get("EDICAO_REGULAR") == "18h"
+                            and os.environ.get("VALIDAR_APENAS") != "true")
+          if not autorizado:
+              resultado(False, "Somente a edição diária das 18h pode publicar.")
           criada = subprocess.check_output([
               "gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}",
               "--jq", ".created_at"
           ], text=True).strip()
           inicio = datetime.fromisoformat(criada.replace("Z", "+00:00")).astimezone(fuso)
-          dia = inicio.date()
+          alvo = inicio.replace(hour=18, minute=0, second=0, microsecond=0)
           agora = datetime.now(fuso)
-          if regular:
-              # Disparo forçado da edição regular: mesma legenda do agendamento, então
-              # um agendamento atrasado que chegue depois não publica de novo.
-              hora = int(regular[:-1])
-              alvo = inicio.replace(hour=hora, minute=0, second=0, microsecond=0)
-              espera = (alvo - agora).total_seconds()
-              if espera > 14400:
-                  resultado(False, "Edição regular forçada cedo demais (mais de 4h antes do horário).")
-              if espera > 0:
-                  time.sleep(espera)
-              resultado(True, f"Edição das {hora}h forçada manualmente.", f"edição das {hora}h", alvo.isoformat())
-          if evento == "workflow_dispatch":
-              resultado(True, "Edição extraordinária autorizada manualmente, sem limite de horário.", f"edição extraordinária {inicio:%H:%M} · {os.environ['GITHUB_RUN_ID']}", inicio.isoformat())
-          if evento == "push":
-              resultado(False, "Push de código: validar a conta sem publicar.")
-          try:
-              hora = 8 if int(os.environ.get("HORARIO", "").split()[1]) < 12 else 18
-          except (IndexError, ValueError):
-              hora = None
-          if hora is None:
-              resultado(False, "Agendamento não reconhecido.")
-          alvo = inicio.replace(hour=hora, minute=0, second=0, microsecond=0)
           espera = (alvo - agora).total_seconds()
-          if espera > 14400 or espera < -10800:
+          if (alvo - inicio).total_seconds() > 14400 or espera < -10800 or agora.date() != inicio.date():
               resultado(False, "Edição fora da janela de publicação.")
           if espera > 0:
               time.sleep(espera)
           agora = datetime.now(fuso)
-          if agora.date() != dia or not 0 <= (agora - alvo).total_seconds() < 10800:
+          if agora.date() != inicio.date() or not 0 <= (agora - alvo).total_seconds() < 10800:
               resultado(False, "Edição fora da janela de publicação.")
-          resultado(True, "Horário de publicação liberado.", f"edição das {hora}h", alvo.isoformat())
+          resultado(True, "Horário da edição diária liberado.", alvo.isoformat())
           PY
       - uses: actions/checkout@v4
         with:
@@ -211,32 +179,35 @@ jobs:
                   "access_token": token,
               }, timeout=30)
               resposta.raise_for_status()
-              alvo = normalizar(cabecalho)
+              # A trava é pela data local da edição, não por formato ou horário.
+              # Também reconhece Reel e carrossel legados durante a transição.
+              prefixo = normalizar(cabecalho).rsplit(" | ", 1)[0] + " | "
               return any(
-                  normalizar((item.get("caption") or "").split("\n", 1)[0]) == alvo
-                  for item in resposta.json().get("data", [])
+                  normalizar((item.get("caption") or "").split("\n", 1)[0]).startswith(prefixo)
+                  for item in resposta.json()["data"]
               )
 
           def montar_legenda(cabecalho, roteiro):
               pautas = roteiro["metadados_editoriais"]
-              if not 1 <= len(pautas) <= 5:
-                  raise ValueError("Quantidade de pautas inválida no roteiro.")
-              linhas = []
-              for numero, pauta in enumerate(pautas, 1):
-                  titulo = " ".join(pauta["titulo"].split())
-                  fonte = " ".join(pauta["fonte"].split())
-                  if not titulo or pauta["numero"] != numero:
-                      raise ValueError("Pauta sem título ou fora de ordem.")
-                  linhas.append(f"{numero}. {titulo}" + (f" — {fonte}" if fonte else ""))
-              legenda = cabecalho + "\n\nPautas desta edição:\n" + "\n".join(linhas) + "\n\n@odianapolitica"
+              if len(pautas) != 1:
+                  raise ValueError("A edição deve ter exatamente uma notícia.")
+              titulo = " ".join(pautas[0]["titulo"].split())
+              fonte = " ".join(pautas[0]["fonte"].split())
+              if not titulo or not fonte or pautas[0]["numero"] != 1:
+                  raise ValueError("Notícia sem título, fonte ou número válido.")
+              from datetime import date
+              dia = date.fromisoformat(roteiro["data_edicao"])
+              if f" | {dia:%d/%m/%Y} | " not in cabecalho:
+                  raise ValueError("Data do roteiro não corresponde à edição autorizada.")
+              legenda = f"{cabecalho}\n\n{titulo}\nFonte: {fonte}\n\n@odianapolitica"
               if len(legenda.encode("utf-16-le")) // 2 > 2200:
-                  raise ValueError("Legenda excede o limite; revisar manchetes sem omitir pautas.")
+                  raise ValueError("Legenda excede o limite; revisar título e atribuição.")
               return legenda
 
           if __name__ == "__main__":
               roteiro = yaml.safe_load(Path("edicao/roteiro-noticias.yaml").read_text(encoding="utf-8"))
               arquivo = Path("legenda-instagram.txt")
-              cabecalho = arquivo.read_text(encoding="utf-8").strip() if arquivo.exists() else "Pauta Política do Dia | Teste"
+              cabecalho = arquivo.read_text(encoding="utf-8").strip()
               legenda = montar_legenda(cabecalho, roteiro)
               arquivo.write_text(legenda, encoding="utf-8")
               print(legenda)
@@ -248,7 +219,6 @@ jobs:
           IG_USER_ID: ${{ secrets.IG_USER_ID }}
           IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
           META_GRAPH_VERSION: ${{ vars.META_GRAPH_VERSION }}
-          EDICAO: ${{ steps.trava.outputs.edicao }}
           ALVO: ${{ steps.trava.outputs.alvo }}
           TRAVA_LIBERADA: ${{ steps.trava.outputs.liberado }}
         run: |
@@ -268,8 +238,7 @@ jobs:
                   print("Validação concluída; publicação não autorizada pelo calendário.")
                   raise SystemExit(0)
               alvo = datetime.fromisoformat(os.environ["ALVO"])
-              edicao = os.environ["EDICAO"]
-              legenda = f"Pauta Política do Dia | {alvo:%d/%m/%Y} | {edicao}"
+              legenda = f"Pauta Política do Dia | {alvo:%d/%m/%Y} | notícia do dia"
               if edicao_publicada(legenda):
                   print("Esta edição já está publicada.")
                   raise SystemExit(0)
@@ -284,12 +253,12 @@ jobs:
               raise SystemExit("Secrets ausentes ou credenciais sem acesso ao @odianapolitica.") from None
           PY
       - uses: actions/download-artifact@v4
-        if: (steps.trava.outputs.liberado == 'true' && steps.destino.outputs.publicar == 'true') || github.event_name == 'push'
+        if: steps.trava.outputs.liberado == 'true' && steps.destino.outputs.publicar == 'true'
         with:
           name: o-dia-na-politica
           path: edicao
-      - name: Montar legenda com as pautas do vídeo renderizado
-        if: (steps.trava.outputs.liberado == 'true' && steps.destino.outputs.publicar == 'true') || github.event_name == 'push'
+      - name: Montar legenda com a notícia do vídeo renderizado
+        if: steps.trava.outputs.liberado == 'true' && steps.destino.outputs.publicar == 'true'
         run: python politica_legenda.py
       - name: Disponibilizar MP4 para a Meta
         if: steps.trava.outputs.liberado == 'true' && steps.destino.outputs.publicar == 'true'
@@ -331,6 +300,9 @@ jobs:
               etapa = "criação e processamento do Reel"
               container = create_reel(os.environ["VIDEO_URL"], legenda)
               wait_ready(container)
+              if edicao_publicada(legenda.split("\n", 1)[0]):
+                  print("O perfil já publicou a edição do dia; cancelando o envio.")
+                  raise SystemExit(0)
               etapa = "publicação"
               media_id = publish(container)
               print(f"Reel publicado em @odianapolitica. ID: {media_id}")

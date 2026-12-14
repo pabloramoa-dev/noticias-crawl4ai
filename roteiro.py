@@ -123,7 +123,7 @@ def trim(text, max_words):
     return " ".join(result).strip()
 
 def build(report):
-    stories = report["noticias"][:5]
+    stories = report["noticias"][:1]
     if not stories:
         raise ValueError("A edição precisa de pelo menos uma pauta elegível.")
     date = datetime.fromisoformat(report["coleta"]).astimezone(ZoneInfo("America/Sao_Paulo"))
@@ -159,20 +159,22 @@ def build(report):
             intro = " ".join(part for part in (headline, hook_phrase, attribution) if part)
             comment = dict(fala=factual, fonte=source,
                            link=story["link"], tipo="resumo factual", evidencia=factual)
-        lines.append(dict(cena="abertura" if index==1 else "cartaz", quem="bia", rotulo=f"{index}/{len(stories)} • NOTÍCIA", nome=title, fonte=source, detalhe=hook_phrase or "Informação", fala=intro, legenda=intro))
+        lines.append(dict(cena="abertura" if index==1 else "cartaz", quem="bia", rotulo="NOTÍCIA DO DIA", nome=title, fonte=source, detalhe=hook_phrase or "Informação", fala=intro, legenda=intro))
         if comment:
-            lines.append(dict(cena="cartaz", quem="bira", rotulo=f"{index}/{len(stories)} • {'ANÁLISE' if comment.get('tipo') == 'analise IA' else 'CONTEXTO'}", nome=title, fonte=comment["fonte"], fala=comment["fala"], legenda=comment["fala"]))
+            lines.append(dict(cena="cartaz", quem="bira", rotulo="ANÁLISE" if comment.get("tipo") == "analise IA" else "CONTEXTO", nome=title, fonte=comment["fonte"], fala=comment["fala"], legenda=comment["fala"]))
         metadata.append(dict(numero=index,gancho=hook["id"],frase=hook_phrase,titulo=title,fonte=source,link=story["link"],contexto_bira=comment, motivo_sem_contexto=None if comment else "sem informação adicional verificável"))
     if report.get("registrar_ganchos"):
         history_file.parent.mkdir(exist_ok=True)
         history_file.write_text(json.dumps(history + [{"id":m["gancho"], "data":date.isoformat()} for m in metadata], ensure_ascii=False, indent=2), encoding="utf-8")
     cta = CTA[int(hashlib.sha256(seed.encode()).hexdigest()[:8],16)%len(CTA)]
-    lines.append(dict(cena="cta", quem="bia", chamada="SIGA @ODIANAPOLITICA", sub="Notícias e comentários", fala=cta))
-    caption = "Pauta Política do Dia | Notícias e comentários\n" + "\n".join(f"{m['numero']}. {m['titulo']} — {m['fonte']}" for m in metadata) + "\n@odianapolitica"
-    return dict(tipo="aviso", apresenta="bia", titulo=metadata[0]["titulo"],
-                etiquetas=["POLÍTICA", date.strftime("%d/%m")], selo="NOTÍCIAS",
+    lines.append(dict(cena="cta", quem="bia", chamada="SIGA @ODIANAPOLITICA", sub="A notícia mais importante do dia", fala=cta))
+    pauta = metadata[0]
+    caption = f"Pauta Política do Dia\n{pauta['titulo']} — {pauta['fonte']}\n@odianapolitica"
+    return dict(tipo="aviso", apresenta="bia", titulo=pauta["titulo"],
+                etiquetas=["POLÍTICA", date.strftime("%d/%m")], selo="NOTÍCIA DO DIA",
                 trilha=True, falas=lines, legenda=caption, metadados_editoriais=metadata,
-                duracao_referencia_segundos=100)
+                data_edicao=date.date().isoformat(), duracao_referencia_segundos=40)
+
 
 
 def main():

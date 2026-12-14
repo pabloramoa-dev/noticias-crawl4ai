@@ -21,15 +21,30 @@ class EditorialTests(unittest.TestCase):
         self.assertEqual(script["falas"][0]["cena"],"abertura")
         self.assertTrue(script["falas"][0]["fala"].startswith(self.story["titulo"]))
         self.assertEqual(script["falas"][1]["quem"],"bira")
-        self.assertEqual(script["duracao_referencia_segundos"],100)
+        self.assertEqual(script["duracao_referencia_segundos"],40)
         self.assertIn("SIGA",script["falas"][-1]["chamada"])
 
-    def test_ganchos_sem_repeticao_edicao(self):
+    def test_roteiro_contem_so_a_primeira_pauta_elegivel(self):
         stories=[dict(self.story,link=f"https://example.org/{i}",titulo=f"Governo anuncia proposta número {i}") for i in range(5)]
         result=build({"coleta":self.now.isoformat(),"noticias":stories})
-        ids=[m["gancho"] for m in result["metadados_editoriais"]]
-        self.assertEqual(len(ids),len(set(ids)))
-        self.assertEqual(sum(f["quem"]=="bira" for f in result["falas"]),5)
+        self.assertEqual(len(result["metadados_editoriais"]),1)
+        self.assertEqual(result["titulo"],stories[0]["titulo"])
+        self.assertEqual(result["metadados_editoriais"][0]["link"],stories[0]["link"])
+        self.assertEqual(sum(f["quem"]=="bira" for f in result["falas"]),1)
+        self.assertNotIn(stories[1]["titulo"],str(result))
+        self.assertEqual(result["falas"][0]["rotulo"],"NOTÍCIA DO DIA")
+
+    def test_sem_pauta_nao_gera_edicao(self):
+        with self.assertRaisesRegex(ValueError,"pauta elegível"):
+            build({"coleta":self.now.isoformat(),"noticias":[]})
+
+    def test_coleta_escolhe_a_lider_do_ranking(self):
+        historias = [self.story, dict(self.story, titulo="Senado aprova orçamento para saúde e educação",
+                                      resumo="Cidadãos terão novo prazo para acessar o benefício público.",
+                                      link="https://example.org/2", corpo_disponivel=True)]
+        resultado = rank(historias, [], [], self.now, limit=1)
+        self.assertEqual(len(resultado), 1)
+        self.assertEqual(resultado[0]["link"], historias[1]["link"])
 
     def test_fonte_sem_repeticao(self):
         for suffix in (" - Diário do Poder", " – Diário do Poder", " | Diário do Poder", " — Diário do Poder", " | Diário do Poder. Fonte: Diário do Poder."):
@@ -257,3 +272,49 @@ class EditorialTests(unittest.TestCase):
         self.assertEqual([x["titulo"] for x in escolhidas], [s[i]["titulo"] for i in (0, 2, 3, 4, 5)])
         with patch("analise_ia.providers", return_value=["groq"]), patch("analise_ia.ask", return_value={"grupos": [["0"]]}):
             self.assertEqual(coleta.distinct(s, 5), s[:5])
+
+
+class WorkflowDiarioTests(unittest.TestCase):
+    def test_um_unico_canal_de_publicacao(self):
+        import yaml
+        from pathlib import Path
+        root = Path(__file__).with_name(".github") / "workflows"
+        reel = yaml.load((root/"noticias.yml").read_text(), Loader=yaml.BaseLoader)
+        carousel = yaml.load((root/"carrosseis.yml").read_text(), Loader=yaml.BaseLoader)
+        self.assertEqual(reel["on"]["schedule"], [{"cron": "47 15 * * *", "timezone": "America/Sao_Paulo"}])
+        self.assertEqual(reel["on"]["workflow_dispatch"]["inputs"]["edicao_regular"]["options"], ["nenhuma", "18h"])
+        self.assertIn("client_payload.edicao == '18h'", reel["jobs"]["coleta"]["if"])
+        self.assertIn("client_payload.edicao == '18h'", reel["jobs"]["instagram"]["if"])
+        self.assertEqual(set(carousel["on"]), {"workflow_dispatch"})
+        self.assertEqual(carousel["permissions"], {"contents": "read"})
+        self.assertNotIn("--publicar", (root/"carrosseis.yml").read_text())
+
+    def test_legenda_por_dia_e_deduplicacao_formato_legado(self):
+        from pathlib import Path
+        import re
+        import types
+        from unittest.mock import patch
+        workflow = (Path(__file__).with_name(".github")/"workflows"/"noticias.yml").read_text()
+        source = re.search(r"cat > politica_legenda.py <<'PY'\n(.*?)^          PY$", workflow, re.M | re.S)[1]
+        from textwrap import dedent
+        meta = types.ModuleType("src.previsao.publish.instagram")
+        meta._cfg = lambda: ("test", "test", "test", "")
+        meta.base_url = lambda _: "https://example.org"
+        ns = {"__name__": "teste"}
+        with patch.dict("sys.modules", {meta.__name__: meta}):
+            exec(dedent(source), ns)
+        caption = "Pauta Política do Dia | 14/12/2026 | notícia do dia"
+        story = {"numero":1,"titulo":"Pauta da Câmara","fonte":"Agência Câmara"}
+        script = {"metadados_editoriais":[story], "data_edicao":"2026-12-14"}
+        self.assertIn("\nFonte: Agência Câmara", ns["montar_legenda"](caption, script))
+        with self.assertRaises(ValueError):
+            ns["montar_legenda"](caption, dict(script, metadados_editoriais=[story, story]))
+        with self.assertRaises(ValueError):
+            ns["montar_legenda"](caption, dict(script, data_edicao="2026-12-13"))
+        for edition in ("edição das 8h", "edição das 18h", "carrossel 13h", "notícia do dia"):
+            with self.subTest(edition=edition), patch("requests.get") as get:
+                get.return_value.json.return_value={"data":[{"caption":f"Pauta Política do Dia | 14/12/2026 | {edition}\nTítulo"}]}
+                self.assertTrue(ns["edicao_publicada"](caption))
+        with patch("requests.get") as get:
+            get.return_value.json.return_value={"data":[{"caption":"Pauta Política do Dia | 13/12/2026 | edição das 18h"}]}
+            self.assertFalse(ns["edicao_publicada"](caption))

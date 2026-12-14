@@ -395,7 +395,7 @@ def rank(media, official, posts, now, history=(), limit=5):
                            confirmacao="corroboracao candidata; verificar conteúdo" if coverage or official_links else "fonte única; atribuir explicitamente",
                            atualizacao=bool(previous)))
     ranked = sorted(ranked, key=lambda item: (item["pontuacao"], item["data"]), reverse=True)
-    return diverse(ranked, limit, media)
+    return ranked[:1] if limit == 1 else diverse(ranked, limit, media)
 
 async def discovery(client, topics, now):
     feeds = [
@@ -453,24 +453,21 @@ async def main():
                 media.append(dict(item, criterio_editorial=reason))
         print(f"Filtro editorial: {len(media)} de {len(all_media)} matérias elegíveis")
         official = [item for item in items if item["fonte"] in OFFICIAL]
-        topics = rank(media, official, [], now, history, limit=20)
-        networks = await asyncio.gather(
-            bluesky(client, topics, now),
-            discovery(client, topics, now),
-            *(youtube(client, name, channel, topics, now) for name, channel in YOUTUBE.items()),
-        )
-        posts = [post for network in networks for post in network]
-    # 15 candidatas já sem repetição evidente; a IA gratuita confere o assunto e escolhe 5 diferentes.
-    stories = distinct(rank(media, official, posts, now, history, limit=15), 5)
-    report = {"coleta": now.isoformat(), "noticias": stories, "saude_fontes": health, "total_fontes": len(sources), "total_candidatas": len(media), "sinais_sociais": len(posts)}
+    dia = now.astimezone(BRASILIA).date().isoformat()
+    # Uma seleção anterior deste dia pode ter falhado na renderização ou no envio.
+    # A trava de duplicidade usa posts reais no Instagram, não o cache editorial.
+    anteriores = [r for r in history if r.get("selecionado_em") != dia]
+    stories = rank(media, official, [], now, anteriores, limit=1)
+    report = {"coleta": now.isoformat(), "noticias": stories, "saude_fontes": health,
+              "total_fontes": len(sources), "total_candidatas": len(media)}
     Path("boletim.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     for item in stories:
         date = timestamp(item["data"]).astimezone(BRASILIA).strftime("%d/%m/%Y %H:%M")
         print(f'{date} | {item["fonte"]} | {item["titulo"]}\n{item["resumo"]}\n{item["link"]}')
-    print(f"Resultado: {len(stories)} de até 5 pautas distintas.")
+    print(f"Resultado: {len(stories)} de até 1 pauta diária.")
     if stories:
         HISTORY.parent.mkdir(exist_ok=True)
-        HISTORY.write_text(json.dumps(history + [{k:s[k] for k in ("titulo","resumo","data","link")} for s in stories], ensure_ascii=False, indent=2), encoding="utf-8")
+        HISTORY.write_text(json.dumps(anteriores + [dict({k:s[k] for k in ("titulo","resumo","data","link")}, selecionado_em=dia) for s in stories], ensure_ascii=False, indent=2), encoding="utf-8")
     if not stories:
         raise SystemExit("Nenhuma pauta elegível nas últimas 24 horas.")
 

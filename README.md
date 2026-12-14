@@ -1,10 +1,20 @@
 # Notícias Crawl4AI
 
-O GitHub Actions executa a coleta diariamente às 7h e às 17h de Brasília em um runner público Ubuntu. Em **Actions → Coletar notícias**, use **Run workflow** para rodar sob demanda para refazer a pesquisa e gerar a edição. A mesma execução guarda **boletim** (JSON) e **o-dia-na-politica** (MP4 e roteiro YAML), por sete dias.
+O @odianapolitica tem uma edição regular, em Reel, às **18h de Brasília**. A
+coleta compara matérias das últimas 24 horas para escolher **uma única notícia**
+pela pontuação editorial, dando peso a impacto público, consequências, fontes,
+recência e novidade. O tema é atribuído às fontes que sustentam as informações;
+links parecidos não comprovam uma afirmação. Sem pauta elegível, não há edição.
 
-A coleta consulta Gazeta do Povo, Revista Oeste, Jovem Pan, Brasil Paralelo, O Antagonista e Poder360. Câmara, Senado, STF, Planalto e Agência Brasil fornecem referências para apuração. Links institucionais encontrados por similaridade precisam de conferência editorial. A busca pública do Bluesky e os feeds públicos dos canais Jovem Pan News e Gazeta do Povo no YouTube servem como sinais de repercussão. Se uma plataforma limitar o acesso, a coleta segue com as fontes disponíveis. O crawler usa Chromium, consulta robots.txt e pula páginas inacessíveis.
+Bia abre com o fato e atribui a fonte. Bira acrescenta contexto quando há
+informação verificável. A referência é 40 segundos, sem criar fatos para preencher
+tempo. O estúdio, a colagem animada e as vozes Kokoro continuam os mesmos.
 
-Para entrar no boletim, a matéria precisa ter data de publicação entre o início da execução e 24 horas antes. URLs e títulos semelhantes são agrupados, e a pontuação combina recência, pauta, cobertura de outras fontes, referências institucionais e repercussão pública observável. O resumo usa a descrição editorial ou um trecho inicial da matéria. O filtro editorial exige uma ligação no título ou resumo com a direita brasileira. A edição usa até cinco pautas elegíveis. Se nenhuma passar, só o boletim vazio fica disponível. Bia atribui as informações aos veículos e Bira usa comentários editoriais por tema, identificados como opinião. O HyperFrames aplica o estúdio claro, os personagens do canal, as vozes Kokoro e o rodapé fixo. Nas execuções agendadas, a edição validada é publicada às 8h e às 18h, horário de Brasília.
+A edição da manhã e os carrosséis automáticos estão desativados. O carrossel
+continua disponível apenas para prévia manual. O gatilho externo do Reel recebe
+`edicao_regular` com `edicao: 18h`; o agendamento de reserva coleta às 15h47.
+O workflow usa o dia da edição para impedir um segundo post, inclusive na
+transição a partir do formato antigo.
 
 Para executar localmente com Python 3.12:
 
@@ -14,16 +24,24 @@ python -m playwright install chromium
 python coleta.py
 ```
 
-## Revisão editorial
+## Revisão editorial e publicação
 
-Fontes configuradas em fontes.json (20 progressistas e fontes complementares/oficiais). O filtro é de interesse público, não de alinhamento político. Pontuação de 100 pontos: impacto 25, indícios de corroboracao 25, recência 20, consequências 15, novidade 10, repercussão 5. Correspondência automática não comprova a veracidade; o boletim identifica fontes únicas e candidatas à conferência. O cache editorial conserva sete dias de pautas selecionadas em execuções agendadas; não é registro definitivo de publicação. Os 30 formatos em ganchos.json são condicionados ao assunto e registrados no YAML. A primeira fala começa pelo fato; Bira preserva um comentário por notícia. Duração de referência de 100 segundos, sem corte de comentários. O teste de push gera artefatos e não publica.
+As fontes estão em `fontes.json`. A seleção diária usa fontes jornalísticas
+e institucionais, sem a etapa de pesquisa de repercussão para preencher cinco
+pautas e sem agrupamento de candidatas por IA. A análise e a revisão, quando
+habilitadas, ficam restritas à notícia escolhida. O cache editorial dura sete
+dias e não comprova publicação. A conta de destino continua sendo verificada.
 
-**Publicação:** perfil @odianapolitica, marca Pauta Política do Dia. Coleta às 7h/17h e publicação às 8h/18h, com verificação obrigatória do nome de usuário pela Meta, controle de duplicidade e janela de publicação. Os secrets existentes IG_USER_ID e IG_ACCESS_TOKEN são preservados; se a conta não corresponder, a publicação é bloqueada. Push valida a conta sem publicar; execução manual só publica quando publicar_extraordinaria é selecionado. A métrica real de retenção depende de acesso ao Insights; os metadados editoriais no YAML permitem correlacionar futuras métricas com o roteiro.
+Em **Actions → Coletar notícias e renderizar edição → Run workflow**, deixe
+`edicao_regular` em `nenhuma` para gerar uma prévia sem publicar. Somente
+`edicao_regular: 18h` autoriza recuperação da edição do dia, dentro da janela
+e quando não há publicação anterior. Push de código roda testes sem coletar
+notícias, renderizar ou publicar. Os artefatos do boletim e vídeo ficam sete
+dias; os metadados editoriais duram 30 dias.
 
-### Descoberta, apresentação e métricas
-Google Notícias e Google Trends são consultados como sinais de descoberta, não como evidência. O histórico dos formatos dos últimos sete dias reduz repetição entre edições; se as opções adequadas acabarem, o algoritmo permite reutilização. O relatório lista a saúde de cada fonte. O artefato de renderização inclui capa extraída do vídeo e a duração real; a ficha da primeira notícia substitui a vinheta. Os indicadores de progresso (1/5 etc.) são apresentados nas fichas. O arquivo metricas-modelo.csv documenta os dados a exportar do Instagram Insights; execute localmente `python metricas.py seu-arquivo.csv` a cada 15 dias. Não publique os dados privados no repositório público. Para capas personalizadas no Instagram, ainda é necessária configuração e validação da API de publicação da Meta.
-
-A capa JPEG é disponibilizada temporariamente junto do vídeo e encaminhada ao publicador por PREVISAO_CAPA_URL. O registro editorial (roteiro e duração, sem dados privados do Instagram) é retido por 30 dias; vídeo e capa, 7 dias. A aceitação da capa pela Meta ainda deve ser validada na próxima publicação confirmada. A coleta real das 20 novas fontes é monitorada em saúde das fontes, sem pressupor que toda fonte estará acessível ou publicará a cada dia.
+Para medir retenção no Instagram Insights, use `metricas-modelo.csv` e
+`python metricas.py seu-arquivo.csv`. Compare na mesma idade do post e não
+publique os dados privados no repositório.
 
 ### Análise editorial por IA (somente plano gratuito)
-Crie chaves nos projetos gratuitos, sem faturamento: https://aistudio.google.com/apikey e https://console.groq.com/keys. No GitHub, Settings > Secrets and variables > Actions, adicione os secrets GEMINI_API_KEY e GROQ_API_KEY. Na aba Variables, crie GEMINI_FREE_TIER_CONFIRMED=true e GROQ_FREE_TIER_CONFIRMED=true exclusivamente após confirmar que cada conta está no plano gratuito sem faturamento. O código não consegue verificar o plano pela chave; se a conta migrar para plano pago, desative a variável antes de executar novamente. Sem confirmação ou chave, o provedor não é chamado. Gemini 3.8 Flash é o analista principal e GPT-OSS 120B via Groq é o revisor e reserva. Não há busca Google paga, chamadas batch, ferramentas externas ou upgrade automático. Até 20 chamadas por execução, espaçadas para caber nas cotas gratuitas conferidas em 01/12/2026: Gemini 3.8 Flash 5 RPM e 20 requisições/dia (no máximo 6 por edição, o que comporta as edições das 8h e 18h e uma extraordinária); Groq gpt-oss-120b 30 RPM, 8 mil tokens/min e mil requisições/dia. Limite de taxa (429) ou instabilidade (5xx) recebe uma única nova tentativa; outros erros HTTP suspendem o provedor no boletim, e uma resposta malformada afeta só a pauta. A nota mínima é 85 e cada evidência deve ser um trecho existente nas fontes. Sem aprovação, permanece o contexto factual, jamais o comentário genérico. A nota automatizada não substitui revisão humana. Os metadados guardam modelo, nota e fontes, não chaves. Teste por workflow_dispatch sem marcar publicar_extraordinaria. Os horários e a publicação manual não foram alterados.
+Crie chaves nos projetos gratuitos, sem faturamento: https://aistudio.google.com/apikey e https://console.groq.com/keys. No GitHub, Settings > Secrets and variables > Actions, adicione os secrets GEMINI_API_KEY e GROQ_API_KEY. Na aba Variables, crie GEMINI_FREE_TIER_CONFIRMED=true e GROQ_FREE_TIER_CONFIRMED=true exclusivamente após confirmar que cada conta está no plano gratuito sem faturamento. O código não consegue verificar o plano pela chave; se a conta migrar para plano pago, desative a variável antes de executar novamente. Sem confirmação ou chave, o provedor não é chamado. Gemini 3.8 Flash é o analista principal e GPT-OSS 120B via Groq é o revisor e reserva. Não há busca Google paga, chamadas batch, ferramentas externas ou upgrade automático. Até 20 chamadas por execução, espaçadas para caber nas cotas gratuitas conferidas em 01/12/2026: Gemini 3.8 Flash 5 RPM e 20 requisições/dia; Groq gpt-oss-120b 30 RPM, 8 mil tokens/min e mil requisições/dia. Limite de taxa (429) ou instabilidade (5xx) recebe uma única nova tentativa; outros erros HTTP suspendem o provedor no boletim, e uma resposta malformada afeta só a pauta. A nota mínima é 85 e cada evidência deve ser um trecho existente nas fontes. Sem aprovação, permanece o contexto factual, jamais o comentário genérico. A nota automatizada não substitui revisão humana. Os metadados guardam modelo, nota e fontes, não chaves. Teste sem publicação com `edicao_regular: nenhuma`.

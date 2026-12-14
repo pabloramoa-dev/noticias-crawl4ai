@@ -1,41 +1,22 @@
-name: Carrosséis O Dia na Política
+name: Prévia de carrossel O Dia na Política
 on:
   workflow_dispatch:
     inputs:
       horario:
-        description: "Edição a gerar (horário de Brasília)"
+        description: "Modelo visual da prévia (sem publicar)"
         type: choice
         options: ['10','13','20']
         default: '20'
-      publicar:
-        description: "Autorizar publicação; desmarcado gera prévia"
-        type: boolean
-        default: false
-  schedule:
-    - cron: '0 13 * * *'
-    - cron: '0 16 * * *'
-    - cron: '0 23 * * *'
-  push:
-    branches: [main]
-    paths: ['.github/carrossel-agora.json']
-  # Disparo pontual pelo cron-job.org: o schedule chegou às 23h48, 01h42 e
-  # 04h56 e o carrossel das 20h era recusado por estar fora da janela.
-  repository_dispatch:
-    types: [carrossel_10, carrossel_13, carrossel_20]
 permissions:
-  contents: write
+  contents: read
 concurrency:
-  group: carrossel-politica
+  group: carrossel-privado-politica
   cancel-in-progress: false
 jobs:
-  carrossel:
+  previa:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
-      GH_TOKEN: ${{ github.token }}
-      IG_USER_ID: ${{ secrets.IG_USER_ID }}
-      IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
-      META_GRAPH_VERSION: ${{ vars.META_GRAPH_VERSION }}
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
       GROQ_FREE_TIER_CONFIRMED: ${{ vars.GROQ_FREE_TIER_CONFIRMED }}
     steps:
@@ -43,46 +24,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Dependências e verificação
-        run: |
+      - run: |
           python -m pip install Pillow requests 'crawl4ai==0.9.6' 'feedparser==6.0.12' 'python-dateutil==2.9.0.post0' 'httpx>=0.28,<1' 'beautifulsoup4>=4.13,<5'
-          python -m py_compile carrossel.py
-      - name: Coletar pautas recentes
-        if: github.event_name != 'push'
-        run: |
           python -m playwright install --with-deps chromium
           python coleta.py
-      - name: Gerar e publicar somente edição autorizada
+      - name: Gerar prévia sem credenciais de publicação
         env:
-          EVENTO: ${{ github.event_name }}
-          CRON: ${{ github.event.schedule }}
-          ACAO: ${{ github.event.action }}
           SLOT: ${{ inputs.horario }}
-          PUBLICAR: ${{ inputs.publicar }}
-        run: |
-          if [ "$EVENTO" = push ]; then
-            python carrossel.py --slot 20 --curado .github/carrossel-agora.json --publicar
-          elif [ "$EVENTO" = repository_dispatch ]; then
-            case "$ACAO" in
-              carrossel_10) SLOT=10 ;;
-              carrossel_13) SLOT=13 ;;
-              carrossel_20) SLOT=20 ;;
-              *) exit 1 ;;
-            esac
-            python carrossel.py --slot "$SLOT" --publicar
-          elif [ "$EVENTO" = schedule ]; then
-            case "$CRON" in
-              '0 13 * * *') SLOT=10 ;;
-              '0 16 * * *') SLOT=13 ;;
-              '0 23 * * *') SLOT=20 ;;
-              *) exit 1 ;;
-            esac
-            python carrossel.py --slot "$SLOT" --publicar
-          elif [ "$PUBLICAR" = true ]; then
-            python carrossel.py --slot "$SLOT" --publicar
-          else
-            python carrossel.py --slot "$SLOT"
-          fi
+        run: python carrossel.py --slot "$SLOT"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
