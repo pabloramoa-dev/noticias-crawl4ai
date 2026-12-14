@@ -9,6 +9,13 @@ links parecidos não comprovam uma afirmação. Sem pauta elegível, não há ed
 Bia abre com o fato e atribui a fonte. Bira acrescenta contexto quando há
 informação verificável. A referência é 40 segundos, sem criar fatos para preencher
 tempo. O estúdio, a colagem animada e as vozes Kokoro continuam os mesmos.
+O acabamento em SVG/GSAP adiciona cotovelo, punho e indicador articulados,
+olhar na direção do gesto e retorno suave. Quando Bira tem contexto com
+evidência, o quadro exibe frases completas da própria fala e acompanha as
+palavras da legenda. A linha do tempo só aparece com duas datas distintas
+escritas também na evidência. Sem recorte de portal, a abertura usa título
+e atribuição, sem foto de substituição. O teste de layout bloqueia cortes e
+sobreposições; nenhum novo aplicativo ou serviço foi adicionado.
 
 A edição da manhã e os carrosséis automáticos estão desativados. O carrossel
 continua disponível apenas para prévia manual. O gatilho externo do Reel recebe

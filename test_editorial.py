@@ -332,3 +332,35 @@ class WorkflowDiarioTests(unittest.TestCase):
         self.assertEqual(intro["data_recorte"],"14/12/2026")
         self.assertNotIn("recorte",cta)
         self.assertFalse(anexar_recorte([intro, cta],2,Path("/tmp/pauta-2.png"),"14/12/2026"))
+
+    def test_quadro_visual_usa_a_fala_com_evidencia_e_preserva_a_fonte(self):
+        from acabamento_diario import destacar, painel
+        fala = "O prazo para inscrição foi estendido pela agência. A mudança vale apenas para pedidos novos."
+        pauta = {"titulo":"Agência altera prazo","contexto_bira":{"fala":fala,"evidencia":"A mudança vale apenas para pedidos novos."}}
+        doc = {"metadados_editoriais":[pauta],"falas":[{"quem":"bira","cena":"cartaz","fala":fala,"fonte":"Agência & Jornal"}]}
+        cena=destacar(doc)["falas"][0]
+        self.assertEqual(cena["quadro_1"],"O prazo para inscrição foi estendido pela agência.")
+        self.assertEqual(cena["quadro_2"],"A mudança vale apenas para pedidos novos.")
+        self.assertIn("Agência &amp; Jornal",painel(cena))
+        self.assertIn("data-cue=",painel(cena))
+
+    def test_sem_evidencia_nao_inventa_quadro(self):
+        from acabamento_diario import destacar, painel
+        doc={"metadados_editoriais":[{"titulo":"Câmara vota texto"}],"falas":[{"quem":"bira","cena":"cartaz","fala":"Foi discutido um novo prazo."}]}
+        self.assertEqual(painel(destacar(doc)["falas"][0]),"")
+        self.assertIn("&lt;teste&gt;",painel({"nome":"<teste>","fonte":"Agência"},abertura=True))
+        doc["metadados_editoriais"].append({})
+        with self.assertRaises(ValueError):
+            destacar(doc)
+
+    def test_linha_do_tempo_exige_duas_datas_na_propria_evidencia(self):
+        from acabamento_diario import destacar
+        fala="O texto foi sancionado em 26 de novembro de 2025. Ele entra em vigor em 1 de janeiro de 2026."
+        contexto={"fala":fala,"evidencia":"A norma foi sancionada em 26 de novembro de 2025."}
+        def titulo():
+            doc={"metadados_editoriais":[{"titulo":"Nova regra","contexto_bira":contexto}],
+                 "falas":[{"quem":"bira","cena":"cartaz","fala":fala}]}
+            return destacar(doc)["falas"][0]["quadro_titulo"]
+        self.assertNotEqual(titulo(),"Linha do tempo")
+        contexto["evidencia"] += " Vigência em 1 de janeiro de 2026."
+        self.assertEqual(titulo(),"Linha do tempo")

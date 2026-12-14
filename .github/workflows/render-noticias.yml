@@ -5,6 +5,8 @@ permissions:
   contents: read
 jobs:
   render:
+    env:
+      PYTHONPATH: ${{ github.workspace }}/edicao
     runs-on: ubuntu-latest
     timeout-minutes: 32
     env:
@@ -149,6 +151,7 @@ jobs:
             cp comunicado-sem-colagem.py hyperframes/comunicado_dupla.py
             cp roteiro-sem-recortes.yaml roteiro-noticias.yaml
           fi
+          python edicao/acabamento_diario.py hyperframes/comunicado_dupla.py roteiro-noticias.yaml
           python hyperframes/comunicado_dupla.py roteiro-noticias.yaml --so-validar
       - name: Renderizar com Bia, Bira e Kokoro
         run: |
@@ -164,6 +167,7 @@ jobs:
             output/o-dia-na-politica.mp4
             output/capa-edicao.jpg
             output/metadados-video.json
+            output/o-dia-na-politica.layout.json
             output/recortes/
             roteiro-noticias.yaml
           if-no-files-found: error
@@ -173,6 +177,7 @@ jobs:
           name: editorial-metadata
           path: |
             output/metadados-video.json
+            output/o-dia-na-politica.layout.json
             roteiro-noticias.yaml
           if-no-files-found: error
           retention-days: 30
